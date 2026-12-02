@@ -312,11 +312,20 @@ export const paths = {
   jobFile: (id: string, name: string) => `/api/jobs/${e(id)}/files/${name}`,
 }
 
-// Overview additions: each pod's leaf cover in its camera's newest lit still, stretches with no stills, and the
-// ranked findings for "Needs attention".
+// Overview additions: each pod's leaf cover in its camera's newest lit still, stretches with no stills, each day's
+// hourly stills per camera, when the lights were off (from dark stills), and the ranked findings for "Needs attention".
 export type PodStatus = Pod & { cover: number | null, coverState: string | null, coverAt: string | null, coverStill: string | null }
 export type Attention = { kind: string, tone: 'bad' | 'warn', title: string, detail: string, page: string, params?: Record<string, string | number> }
-export type OverviewMore = Omit<Overview, 'pods'> & { pods: PodStatus[], gaps: [string, string][], attention: Attention[] }
+// One hour of one camera: [lit, dark, no photo here] stills; null outside the export (before it, or not over yet).
+export type HourStills = [number, number, number] | null
+export type StillHours = { day: string, upper: HourStills[], lower: HourStills[] }
+export type OverviewMore = Omit<Overview, 'pods'> & {
+  pods: PodStatus[]
+  gaps: [string, string][]
+  hours: StillHours[]
+  lightsOff: [string, string][]
+  attention: Attention[]
+}
 
 // Labels add why a label can't be right given when its pod was sown, when that's so.
 export type LabelRowMore = LabelRow & { sowingConflict: string | null }

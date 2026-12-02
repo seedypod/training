@@ -1,15 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, CLASSES, paths, type Attention, type Job, type OverviewMore, type PodStatus } from '../api'
-import { StackedBars } from '../components/charts'
+import { CaptureCalendar } from '../components/CaptureCalendar'
 import { Card, ErrorBox, Loading, NoDataset, PageHeader, PhotosMissing, StatTile, StateChip, stateColor, Suggest, Tag } from '../components/ui'
-import { day, duration, num, when } from '../lib/format'
+import { day, num, when } from '../lib/format'
 import { href } from '../lib/router'
 
 // Pages keep importing NoExport; it is the shared No dataset state.
 export const NoExport = NoDataset
 
-// The unit's local calendar day of a timestamp, as YYYY-MM-DD (the server buckets stills per day the same way).
-const localDay = (ts: string, tz?: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: tz })
 const short = (d: string) => day(`${d}T12:00:00`)
 
 const PAGE_NAMES: Record<string, string> = { evaluate: 'Evaluation', labels: 'Labels', captures: 'Stills', telemetry: 'Sensors' }
@@ -30,20 +28,6 @@ export function OverviewPage({ exp }: { exp: string | null }) {
   const link = (a: Attention) => a.page === 'evaluate'
     ? (evalJob ? href('jobs', { id: evalJob.id }) : href('models'))
     : href(a.page, a.params)
-
-  // Each day's bar says what's odd about it: a gap in the stills, or one camera falling behind the other.
-  const lastDay = o.perDay[o.perDay.length - 1]?.day
-  const partial = lastDay !== undefined && localDay(o.window.to, tz) === lastDay
-  const notes: Record<string, string[]> = {}
-  for (const [a, b] of o.gaps ?? []) {
-    for (const d of o.perDay.map(p => p.day).filter(d => d >= localDay(a, tz) && d <= localDay(b, tz))) {
-      (notes[d] ??= []).push(`No stills for ${duration(a, b)} from ${when(a, tz)}`)
-    }
-  }
-  for (const p of o.perDay) {
-    const diff = (p.upper ?? 0) - (p.lower ?? 0)
-    if (Math.abs(diff) >= 3) (notes[p.day] ??= []).push(`${diff > 0 ? 'Lower' : 'Upper'} camera took ${Math.abs(diff)} fewer`)
-  }
 
   return (
     <>
@@ -87,16 +71,8 @@ export function OverviewPage({ exp }: { exp: string | null }) {
         <StatTile label="Sensor readings" value={num(o.counts.telemetry)} sub={`${day(o.window.from, tz)} to ${day(o.window.to, tz)}`} open={href('telemetry')} />
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card title="Stills per day" sub="upper and lower camera" className="xl:col-span-2">
-          <StackedBars
-            data={o.perDay.map((d, i) => ({
-              label: short(d.day),
-              values: { upper: d.upper ?? 0, lower: d.lower ?? 0 },
-              partial: partial && i === o.perDay.length - 1,
-              note: notes[d.day]?.join(' · '),
-            }))}
-            keys={[{ key: 'upper', label: 'Upper camera', color: 'var(--brand)' }, { key: 'lower', label: 'Lower camera', color: 'var(--brand2)' }]}
-          />
+        <Card title="Stills by hour" sub="upper and lower camera, lit or dark" className="xl:col-span-2">
+          <CaptureCalendar hours={o.hours} />
         </Card>
         <Card title="Human labels by class" actions={<a className="text-xs text-link" href={href('labels')}>Browse →</a>}>
           <LabelBars labels={o.labels} />

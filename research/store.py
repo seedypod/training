@@ -133,6 +133,8 @@ def overview(name: str) -> dict:
         "growCycles": ex.grow_cycles,
         "deviceAnalyzers": data.device_analyzers,
         "gaps": stills_gaps(data),
+        "hours": still_hours(data),
+        "lightsOff": lights_off(data),
         "attention": attention(data),
     }
 
@@ -159,6 +161,76 @@ def stills_gaps(data: Loaded) -> list[list[str]]:
 
     ts = sorted(c["ts"] for c in data.export.captures)
     return [[a, b] for a, b in zip(ts, ts[1:], strict=False) if (_ts(b) - _ts(a)).total_seconds() > GAP_HOURS * 3600]
+
+
+CAMERAS = ("upper", "lower")
+
+
+def still_hours(data: Loaded) -> list[dict]:
+    """Every local day of the export, per camera, as 24 hourly slots of [lit, dark, no photo here] still counts. A slot
+    is None outside the export: before its first still, or not over when it was exported."""
+    caps = data.export.captures
+    if not caps:
+        return []
+    first = min(_ts(c["ts"]) for c in caps).astimezone(data.tz).replace(minute=0, second=0, microsecond=0)
+    window = data.export.manifest.get("window") or {}
+    end = _ts(window["to"]) if window.get("to") else max(_ts(c["ts"]) for c in caps)
+    counts: dict[tuple[str, str, int], list[int]] = defaultdict(lambda: [0, 0, 0])
+    for c in caps:
+        t = _ts(c["ts"]).astimezone(data.tz)
+        lit = _lit(data, c)
+        counts[(t.date().isoformat(), c["camera"], t.hour)][0 if lit else 2 if lit is None else 1] += 1
+    out = []
+    for d in _days(first.date().isoformat(), max(end.astimezone(data.tz).date().isoformat(), *(k[0] for k in counts))):
+        day = date.fromisoformat(d)
+        row: dict = {"day": d}
+        for camera in CAMERAS:
+            slots = []
+            for h in range(24):
+                start = datetime(day.year, day.month, day.day, h, tzinfo=data.tz)
+                hit = counts.get((d, camera, h))
+                slots.append(hit if hit else [0, 0, 0] if first <= start and start + timedelta(hours=1) <= end else None)
+            row[camera] = slots
+        out.append(row)
+    return out
+
+
+def lights_off(data: Loaded) -> list[list[str]]:
+    """[start, end] of every stretch the lights were off, read from the stills: a capture round (stills within 10
+    minutes) where every photo is dark. Each edge falls halfway to the next lit round, or half an hour out when that
+    round is unread or past a gap."""
+    from .timeline import GAP_HOURS
+
+    rounds: list[tuple[datetime, list[bool | None]]] = []
+    for c in sorted(data.export.captures, key=lambda c: c["ts"]):
+        t = _ts(c["ts"])
+        if rounds and (t - rounds[-1][0]).total_seconds() <= 600:
+            rounds[-1][1].append(_lit(data, c))
+        else:
+            rounds.append((t, [_lit(data, c)]))
+    # True when the lights were off, False when on, None when no photo here says.
+    state = [None if all(v is None for v in lit) else not any(lit) for _, lit in rounds]
+    half = timedelta(minutes=30)
+
+    def edge(i: int, j: int) -> datetime:
+        """Where dark round i meets its neighbour j (i ± 1)."""
+        t = rounds[i][0]
+        if 0 <= j < len(rounds) and state[j] is False and abs((rounds[j][0] - t).total_seconds()) <= GAP_HOURS * 3600:
+            return t + (rounds[j][0] - t) / 2
+        return t + (half if j > i else -half)
+
+    iso = lambda t: t.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z")  # noqa: E731
+    out, i = [], 0
+    while i < len(rounds):
+        if state[i] is not True:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(rounds) and state[j + 1] is True and (rounds[j + 1][0] - rounds[j][0]).total_seconds() <= GAP_HOURS * 3600:
+            j += 1
+        out.append([iso(edge(i, i - 1)), iso(edge(j, j + 1))])
+        i = j + 1
+    return out
 
 
 def _pod_status(data: Loaded) -> list[dict]:
@@ -303,11 +375,14 @@ def labels(name: str) -> list[dict]:
 
 
 _telemetry: dict[tuple[str, str | None], tuple[float, dict]] = {}
+# The pump draws about 0.9 A running and reads 0 A off (a stray 0.2-0.6 A while it spins up), so anything above this is on.
+PUMP_ON_A = 0.1
 
 
 def telemetry(name: str, points: int = 260, since: str | None = None) -> dict:
     """Each sensor's readings from `since` (ISO time; every reading when None), in at most `points` equal time buckets
-    of [t, mean, min, max, readings]."""
+    of [t, mean, min, max, readings]. `pump_on` is derived: 1 for each `pump_a` reading above PUMP_ON_A, else 0, so a
+    bucket's mean is the pump's duty cycle."""
     path = export_root(name) / "telemetry.jsonl"
     if not path.exists():
         return {}
@@ -322,6 +397,8 @@ def telemetry(name: str, points: int = 260, since: str | None = None) -> dict:
             t = _ts(r["ts"]).timestamp()
             if start is None or t >= start:
                 series[r["sensor"]].append((t, float(r["value"])))
+                if r["sensor"] == "pump_a":
+                    series["pump_on"].append((t, float(r["value"] > PUMP_ON_A)))
     out = {}
     for sensor, rows in series.items():
         rows.sort()
