@@ -156,6 +156,8 @@ export type EvalRow = {
   cover: number | null
   rules: string | null
   device: Record<string, string>
+  // The unit's confidence in its call; runs before this field existed lack it.
+  deviceConf?: Record<string, number>
   models: Record<string, number[]>
 }
 
@@ -165,13 +167,15 @@ export type EvalDoc = {
   classes: string[]
   dark: number
   rows: EvalRow[]
+  // Each unit analyser's model revisions in the export, so a local copy of the unit's weights can say so.
+  deviceRevisions?: Record<string, string[]>
 }
 
 // Per reader, per lit still: [class index, confidence, chance of a plant (1 - P(empty))], or null.
 export type TimelineCell = [number, number | null, number | null] | null
 export type Timeline = {
   classes: string[]
-  readers: { key: string, label: string }[]
+  readers: { key: string, label: string, revisions?: string[] }[]
   // `gaps`: [start, end] of every stretch with no still at all (the unit wasn't capturing), not lights-off nights.
   cameras: Record<string, { ids: string[], ts: string[], gaps: [string, string][] }>
   slots: Record<string, Record<string, TimelineCell[]>>

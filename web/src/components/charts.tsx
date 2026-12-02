@@ -56,12 +56,12 @@ export function HatchSwatch() {
   )
 }
 
-export function Legend({ items, gaps }: { items: { label: string, color: string }[], gaps?: boolean }) {
+export function Legend({ items, gaps }: { items: { label: string, color: string, dash?: boolean }[], gaps?: boolean }) {
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-2">
       {items.map(i => (
         <span key={i.label} className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-3 rounded" style={{ background: i.color }} />
+          <span className="h-0.5 w-3 rounded" style={i.dash ? { borderTop: `2px dashed ${i.color}` } : { background: i.color }} />
           {i.label}
         </span>
       ))}
@@ -79,7 +79,8 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
   )
 }
 
-export type Series = { label: string, color: string, points: { x: number, y: number | null }[] }
+// `dash`: a reference line (a diagonal, the rules) drawn dashed, never a gap.
+export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null }[] }
 
 export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick, gaps = [] }: {
   series: Series[]
@@ -164,7 +165,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         ))}
         {/* The first series draws last, so it stays on top where lines overlap. */}
         {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
-          <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dash ? '5 4' : undefined} />
         ))}
         {hover !== null && (
           <g>

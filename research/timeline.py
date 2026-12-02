@@ -71,6 +71,16 @@ def model_probs(name: str, model_id: str, camera: str) -> dict[str, list[list[fl
         return out
 
 
+def device_revisions(data: store.Loaded) -> dict[str, list[str]]:
+    """Each unit pod-state analyser's model revisions in the export: a local model with one of these is the unit's own."""
+    out: dict[str, set[str]] = {}
+    for readings in data.device.values():
+        for a, d in readings.items():
+            if d.get("revision"):
+                out.setdefault(a, set()).add(d["revision"])
+    return {a: sorted(v) for a, v in out.items()}
+
+
 def _cell(state: str | None, conf: float | None = None, plant: float | None = None) -> list | None:
     """[class index, confidence, chance of a plant (1 - P(empty))]; None when the reader said nothing."""
     if state is None:
@@ -88,7 +98,8 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
     kept = {(r["captureId"], r["slot"]): r["label"] for r in labels.verified()}
     if kept:
         readers.append({"key": "verified", "label": "Verified here"})
-    readers += [{"key": f"device:{a}", "label": f"Unit {a}"} for a in data.device_analyzers]
+    revisions = device_revisions(data)
+    readers += [{"key": f"device:{a}", "label": f"Unit {a}", "revisions": revisions.get(a, [])} for a in data.device_analyzers]
     readers += [{"key": f"model:{m}", "label": f"{meta[m]['revision']} v{meta[m]['version']}"} for m in model_ids]
     readers.append({"key": "rules", "label": "Leaf cover rules"})
     cameras, out_slots = {}, {}

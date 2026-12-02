@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import torch
 
@@ -22,7 +23,7 @@ os.environ["RESEARCH_DATA"] = _tmp.name
 from fastapi.testclient import TestClient  # noqa: E402
 from test_pipeline import _export  # noqa: E402
 
-from research import config, evaluate, jobs, labels, sheets, trainers  # noqa: E402
+from research import config, evaluate, jobs, labels, sheets, timeline, trainers  # noqa: E402
 from research.server import app  # noqa: E402
 from seedypod_training.model import PodStateNet, to_file  # noqa: E402
 from seedypod_training.preprocess import ModelInput  # noqa: E402
@@ -94,6 +95,7 @@ class Api(unittest.TestCase):
         row = next(r for r in doc["rows"] if r["id"] == "upper-a" and r["slot"] == 4)
         self.assertEqual((row["human"], row["source"]), ("empty", "picked"))
         self.assertEqual(len(row["models"][m["id"]]), 5)
+        self.assertEqual((row["deviceConf"], doc["deviceRevisions"]), ({}, {}))  # the synthetic export has no unit readings
         self.assertEqual(self.client.post("/api/models/import", content=b'{"format":"other"}').status_code, 400)
         t = self.client.get(f"/api/exports/{NAME}/timeline?models={m['id']}&slots=4").json()
         self.assertEqual([r["key"] for r in t["readers"]], ["label", f"model:{m['id']}", "rules"])
@@ -104,6 +106,11 @@ class Api(unittest.TestCase):
         self.assertEqual(len(lane[f"model:{m['id']}"][0]), 3)
         self.assertEqual(lane["rules"], [[0, None, None], [0, None, None]])
         self.assertEqual(self.client.get(f"/api/exports/{NAME}/timeline?slots=31").status_code, 404)
+
+    def test_device_revisions(self):
+        data = SimpleNamespace(device={("a", 1): {"pod-state": {"revision": "r2"}}, ("a", 2): {"pod-state": {"revision": "r1"}},
+                                       ("b", 1): {"pod-state": {"revision": None}, "pod-state@2": {"revision": "r3"}}})
+        self.assertEqual(timeline.device_revisions(data), {"pod-state": ["r1", "r2"], "pod-state@2": ["r3"]})
 
 
 class Labels(unittest.TestCase):
