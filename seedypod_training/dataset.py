@@ -9,6 +9,9 @@ Layout (format `seedypod-dataset` v1, under one root folder in the tar):
   `regions.json`, `{upper: {"1": {x, y, w, h}}, lower: {...}}` in fractions, for unlabelled captures.
 
 Older exports have neither file: every pod is then unlabelled and cropped on core's measured default boxes.
+
+An export made without photos (`images=0`) has `image: null` on every capture; `images` points at a folder of
+`<captureId>.jpg` copied off the unit some other way (rsync of `DATA_DIR/captures`, the mirror) to fill them in.
 """
 
 from __future__ import annotations
@@ -26,6 +29,8 @@ from .preprocess import ModelInput, Rect, box_to_rect, crop_input, crop_window
 from .regions import camera_slots, default_regions, parse_regions
 
 RULE_ANALYZERS = ("green-threshold", "exg-otsu")
+# Labels core has that the model has no class for. `seeded` (core #184 follow-up): yCube in, nothing visible yet.
+LABEL_CLASS = {"seeded": "empty"}
 
 
 def _jsonl(path: Path) -> list[dict]:
@@ -54,11 +59,12 @@ class Export:
     grow_cycles: list[dict]
     labels: list[dict]
     regions: dict[str, dict[int, dict]]
+    images: Path | None = None
     # (captureId, slot) -> {analyzer: green_fraction from its newest version}
     cover: dict[tuple[str, int], dict[str, float]] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, root: Path, regions_override: dict | None = None) -> Export:
+    def load(cls, root: Path, regions_override: dict | None = None, images: Path | None = None) -> Export:
         root = Path(root)
         manifest = json.loads((root / "manifest.json").read_text())
         name = manifest.get("format", {}).get("name")
@@ -88,14 +94,24 @@ class Export:
             grow_cycles=json.loads(cycles_path.read_text()) if cycles_path.exists() else [],
             labels=_jsonl(root / "labels.jsonl"),
             regions=regions,
+            images=Path(images) if images else None,
             cover=cover,
         )
 
-    def image(self, capture: dict) -> np.ndarray | None:
+    def image_path(self, capture: dict) -> Path | None:
+        """The still in the export, else `<captureId>.jpg` in `images`, else None."""
         rel = capture.get("image")
-        if not rel or not (self.root / rel).exists():
+        if rel and (self.root / rel).exists():
+            return self.root / rel
+        if self.images and (self.images / f"{capture['id']}.jpg").exists():
+            return self.images / f"{capture['id']}.jpg"
+        return None
+
+    def image(self, capture: dict) -> np.ndarray | None:
+        path = self.image_path(capture)
+        if path is None:
             return None
-        with Image.open(self.root / rel) as im:
+        with Image.open(path) as im:
             return np.asarray(im.convert("RGB"))
 
     def label_rect(self, row: dict, width: int, height: int) -> Rect:
@@ -142,5 +158,5 @@ def iter_crops(export: Export) -> Iterator[PodCrop]:
                 rect = box_to_rect(export.regions[cap["camera"]][slot], width, height)
             x0, y0, x1, y1 = crop_window(rect, width, height)
             yield PodCrop(cap["id"], cap["ts"], cap["camera"], slot, rect, brightness,
-                          export.cover.get((cap["id"], slot), {}), row["label"] if row else None,
+                          export.cover.get((cap["id"], slot), {}), LABEL_CLASS.get(row["label"], row["label"]) if row else None,
                           rgb[y0:y1, x0:x1].copy())

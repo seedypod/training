@@ -39,9 +39,9 @@ def fetch(pod: str, days: int, out: Path) -> Path:
     return tar
 
 
-def load(path: Path, work: Path, regions: Path | None) -> Export:
+def load(path: Path, work: Path, regions: Path | None, images: Path | None = None) -> Export:
     root = extract(path, work / "export") if path.suffix == ".tar" else path
-    return Export.load(root, json.loads(regions.read_text()) if regions else None)
+    return Export.load(root, json.loads(regions.read_text()) if regions else None, images)
 
 
 def label_all(export: Export) -> tuple[list[tuple[PodCrop, str]], Counter]:
@@ -93,7 +93,7 @@ def train(args: argparse.Namespace) -> dict:
     work = args.out
     work.mkdir(parents=True, exist_ok=True)
     source = fetch(args.pod, args.days, work) if args.pod else args.export
-    export = load(source, work, args.regions)
+    export = load(source, work, args.regions, args.images)
     labelled, reasons = label_all(export)
     real = Counter(lbl for _, lbl in labelled)
     synthetic = [c for c in CLASSES if c != "empty" and real[c] < MIN_REAL] if args.synthetic else []
@@ -172,6 +172,7 @@ def main(argv: list[str] | None = None) -> None:
     src.add_argument("--export", type=Path, help="An export tar or its unpacked folder")
     src.add_argument("--pod", help="Unit address (host[:port]); downloads an export with photos (read-only)")
     ap.add_argument("--days", type=int, default=30, help="With --pod: how many days to export")
+    ap.add_argument("--images", type=Path, help="Folder of <captureId>.jpg for an export made without photos (e.g. an rsync of the unit's captures)")
     ap.add_argument("--regions", type=Path, help="Pod boxes (regions.json or GET /api/vision/regions) for exports without them")
     ap.add_argument("--out", type=Path, default=Path("data/run"), help="Writes pod-state.json and report.json here")
     ap.add_argument("--version", type=int, default=1, help="Analyser version core stores results under")

@@ -139,6 +139,19 @@ class Dataset(unittest.TestCase):
             self.assertEqual(crops[("upper-a", 1)].window.shape, (120, 160, 3))  # regions.json
             self.assertEqual(weak_label(crops[("upper-a", 4)], None).label, "unhealthy")
 
+    def test_seeded_is_empty_and_photos_from_a_folder(self):
+        label = {"captureId": "upper-d", "ts": "2026-11-02T02:00:00.000Z", "camera": "upper", "slot": 1, "label": "seeded",
+                 "region": None, "box": {"x": 0, "y": 0, "w": 0.5, "h": 0.5}}
+        with tempfile.TemporaryDirectory() as d:
+            folder = _export(Path(d), [label])
+            photos = Path(d) / "photos"
+            photos.mkdir()
+            Image.new("RGB", (320, 240), (180, 180, 180)).save(photos / "upper-d.jpg")
+            self.assertNotIn("upper-d", {c.capture_id for c in iter_crops(Export.load(folder))})
+            crops = {(c.capture_id, c.slot): c for c in iter_crops(Export.load(folder, images=photos))}
+            self.assertEqual(crops[("upper-d", 1)].label, "empty")
+            self.assertEqual(crops[("upper-a", 1)].window.shape, (120, 160, 3))  # the export's own photo still wins
+
     def test_unpacks_a_tar(self):
         with tempfile.TemporaryDirectory() as d:
             folder = _export(Path(d) / "src")
