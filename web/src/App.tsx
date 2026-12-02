@@ -11,6 +11,7 @@ import { OverviewPage } from './pages/Overview'
 import { PodPage } from './pages/Pod'
 import { SyncPage } from './pages/Sync'
 import { TelemetryPage } from './pages/Telemetry'
+import { TimelinePage } from './pages/Timeline'
 import { TrainPage } from './pages/Train'
 
 const NAV: { group: string, items: { page: string, label: string }[] }[] = [
@@ -22,6 +23,7 @@ const NAV: { group: string, items: { page: string, label: string }[] }[] = [
     { page: 'telemetry', label: 'Sensors' },
   ] },
   { group: 'Models', items: [
+    { page: 'timeline', label: 'Timeline' },
     { page: 'train', label: 'Train' },
     { page: 'models', label: 'Models' },
     { page: 'jobs', label: 'Runs' },
@@ -72,6 +74,8 @@ export function App() {
       break
     case 'telemetry': body = <TelemetryPage exp={exp} />
       break
+    case 'timeline': body = <TimelinePage exp={exp} />
+      break
     case 'train': body = <TrainPage exp={exp} />
       break
     case 'models': body = <ModelsPage exp={exp} />
@@ -87,9 +91,12 @@ export function App() {
     <div className="flex min-h-full flex-col md:flex-row">
       <aside className={cx('border-line bg-surface md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-r', 'border-b md:border-b-0')}>
         <div className="flex items-center justify-between px-4 py-3 md:block md:py-5">
-          <a href={href('overview')} className="block">
-            <div className="text-[15px] font-semibold tracking-tight">seedypod <span className="text-fg-2">research</span></div>
-            <div className="text-xs text-fg-3">off-device data & models</div>
+          <a href={href('overview')} className="flex items-center gap-2.5">
+            <img src="/brand/icon-64.png" alt="" className="size-8" />
+            <div>
+              <div className="text-[15px] font-semibold tracking-tight">seedypod <span className="text-fg-2">research</span></div>
+              <div className="text-xs text-fg-3">off-device data & models</div>
+            </div>
           </a>
           <button type="button" className="rounded-ctl border border-line-2 px-2.5 py-1 text-sm md:hidden" onClick={() => setMenu(m => !m)} aria-expanded={menu}>Menu</button>
         </div>

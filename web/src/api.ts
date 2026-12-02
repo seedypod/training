@@ -165,6 +165,16 @@ export type EvalDoc = {
   rows: EvalRow[]
 }
 
+// Per reader, per lit still: [class index, confidence, chance of a plant (1 - P(empty))], or null.
+export type TimelineCell = [number, number | null, number | null] | null
+export type Timeline = {
+  classes: string[]
+  readers: { key: string, label: string }[]
+  // `gaps`: [start, end] of every stretch with no still at all (the unit wasn't capturing), not lights-off nights.
+  cameras: Record<string, { ids: string[], ts: string[], gaps: [string, string][] }>
+  slots: Record<string, Record<string, TimelineCell[]>>
+}
+
 export type Settings = { pod: string, ssh: string, remoteCaptures: string, images: string, days: number, data: string }
 
 export class ApiError extends Error {}
@@ -207,6 +217,8 @@ export const paths = {
   predict: (exp: string, cid: string, models: string[]) => `/api/exports/${e(exp)}/captures/${e(cid)}/predict?models=${models.map(e).join(',')}`,
   slot: (exp: string, slot: number) => `/api/exports/${e(exp)}/slots/${slot}`,
   labels: (exp: string) => `/api/exports/${e(exp)}/labels`,
+  timeline: (exp: string, models: string[], slots: number[] = []) =>
+    `/api/exports/${e(exp)}/timeline?models=${models.map(e).join(',')}${slots.length ? `&slots=${slots.join(',')}` : ''}`,
   telemetry: (exp: string) => `/api/exports/${e(exp)}/telemetry`,
   job: (id: string) => `/api/jobs/${e(id)}`,
   jobFile: (id: string, name: string) => `/api/jobs/${e(id)}/files/${name}`,
