@@ -34,7 +34,7 @@ export function TelemetryPage({ exp }: { exp: string | null }) {
             <Card key={sensor} title={<>{name} <span className="font-normal text-fg-3">({unit || 'raw'}, {num(s.n)} readings)</span></>}>
               <LineChart
                 height={170}
-                series={[{ label: name, color: 'var(--series-1)', points: s.points.map(([t, v]) => ({ x: t * 1000, y: v })) }]}
+                series={[{ label: name, color: 'var(--brand)', points: s.points.map(([t, v]) => ({ x: t * 1000, y: v })) }]}
                 formatX={x => when(new Date(x).toISOString(), tz)}
                 formatY={y => `${Number(y.toFixed(2))}${unit ? ` ${unit}` : ''}`}
               />
