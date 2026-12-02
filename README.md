@@ -58,7 +58,9 @@ uv run --locked python -m research.labels import --labeller claude-haiku-5-5 --s
 ```
 
 `--gold` makes sheets of only the crops the unit already has human labels for, to measure a labeller before
-trusting it; `--every` (hours, default 3) thins near-identical hourly stills; `--skip <labeller>` leaves out what
+trusting it (`python -m research.labels score --labeller NAME --export EXPORT`); `--by-pod` puts one pod per sheet,
+oldest first and dated, so a labeller can use the order; `--reference 3` adds `reference.jpg` with three
+person-labelled crops per label (left out of the sheets); `--every` (hours, default 3) thins near-identical hourly stills; `--skip <labeller>` leaves out what
 it already did. **Review labels** shows the proposals by pod and time: select tiles, then A accepts, 1–6 sets a
 label, X marks a crop nobody can tell. Decisions go to `data/labels/` (append-only), and verified labels train
 like the unit's own (`--labels-file`); the unit's label wins where both exist. Only models go back to the unit.
