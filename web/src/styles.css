@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+/* Core's warm botanical tokens (seedypod/core web/src/globals.css), so Studio reads as the same product.
+   Dark by default like core; light follows the OS unless the theme toggle says otherwise. */
+@theme inline {
+  --font-sans: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --color-app: var(--surface-app);
+  --color-surface: var(--surface-card);
+  --color-active: var(--surface-active);
+  --color-line: var(--border-1);
+  --color-line-2: var(--border-2);
+  --color-fg: var(--text-1);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-ok: var(--status-ok);
+  --color-warn: var(--status-warn);
+  --color-danger: var(--status-danger);
+  --color-link: var(--accent-link);
+  --radius-ctl: 8px;
+  --radius-card: 12px;
+}
+
+:root {
+  color-scheme: dark;
+  --surface-app: #11100c;
+  --surface-card: #17150f;
+  --surface-active: #25221a;
+  --border-1: #2a271f;
+  --border-2: #3a362d;
+  --grid: #1f1d16;
+  --text-1: #efe8da;
+  --text-2: #b8af9c;
+  --text-3: #847c6b;
+  --status-ok: oklch(0.76 0.08 140);
+  --status-warn: oklch(0.82 0.11 85);
+  --status-danger: oklch(0.7 0.13 40);
+  --accent-link: oklch(0.78 0.08 140);
+  /* Pod states: the validated categorical order (dataviz reference palette), dark steps. Always shown with their name. */
+  --state-empty: #3987e5;
+  --state-sprouted: #d95926;
+  --state-growing: #199e70;
+  --state-ready: #c98500;
+  --state-unhealthy: #d55181;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --seq-0: #1a1a19;
+  --seq-1: #3987e5;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --surface-app: #f5f1e8;
+  --surface-card: #fdfaf3;
+  --surface-active: #ebe5d8;
+  --border-1: #e2dbcb;
+  --border-2: #d3cab6;
+  --grid: #ece6d9;
+  --text-1: #1c1a14;
+  --text-2: #6b6455;
+  --text-3: #958c78;
+  --status-ok: oklch(0.55 0.09 140);
+  --status-warn: oklch(0.6 0.12 75);
+  --status-danger: oklch(0.57 0.14 40);
+  --accent-link: oklch(0.5 0.09 140);
+  --state-empty: #2a78d6;
+  --state-sprouted: #eb6834;
+  --state-growing: #1baf7a;
+  --state-ready: #eda100;
+  --state-unhealthy: #e87ba4;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --seq-0: #f0efec;
+  --seq-1: #2a78d6;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --surface-app: #f5f1e8;
+    --surface-card: #fdfaf3;
+    --surface-active: #ebe5d8;
+    --border-1: #e2dbcb;
+    --border-2: #d3cab6;
+    --grid: #ece6d9;
+    --text-1: #1c1a14;
+    --text-2: #6b6455;
+    --text-3: #958c78;
+    --status-ok: oklch(0.55 0.09 140);
+    --status-warn: oklch(0.6 0.12 75);
+    --status-danger: oklch(0.57 0.14 40);
+    --accent-link: oklch(0.5 0.09 140);
+    --state-empty: #2a78d6;
+    --state-sprouted: #eb6834;
+    --state-growing: #1baf7a;
+    --state-ready: #eda100;
+    --state-unhealthy: #e87ba4;
+    --series-1: #2a78d6;
+    --series-2: #eb6834;
+    --seq-0: #f0efec;
+    --seq-1: #2a78d6;
+  }
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--surface-app);
+  color: var(--text-1);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.tabular { font-variant-numeric: tabular-nums; }

@@ -166,7 +166,8 @@ def evaluate(model: PodStateNet, va: list[tuple[PodCrop, str]], synthetic: list[
     return out
 
 
-def main(argv: list[str] | None = None) -> None:
+def parser() -> argparse.ArgumentParser:
+    """The CLI's options; Studio builds its training form from them."""
     ap = argparse.ArgumentParser(description="Train core's pod-state classifier from a dataset export.")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--export", type=Path, help="An export tar or its unpacked folder")
@@ -184,4 +185,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--lr", type=float, default=3e-3)
     ap.add_argument("--holdout", type=float, default=0.2)
     ap.add_argument("--seed", type=int, default=0)
-    train(ap.parse_args(argv))
+    return ap
+
+
+def main(argv: list[str] | None = None) -> None:
+    train(parser().parse_args(argv))
