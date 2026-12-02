@@ -57,7 +57,7 @@ export function SyncPage({ exportsQuery }: { exportsQuery: UseQueryResult<Export
               <Field label="Photos on the unit"><input className={inputClass} value={form.remoteCaptures} onChange={e => set('remoteCaptures', e.target.value)} /></Field>
               <Field label="Photos here"><input className={inputClass} value={form.images} onChange={e => set('images', e.target.value)} /></Field>
               <Field label="Days to export"><input type="number" min={1} max={365} className={inputClass} value={form.days} onChange={e => set('days', Number(e.target.value))} /></Field>
-              <Field label="Studio's data folder"><div className="truncate py-1.5 font-mono text-xs text-fg-2" title={form.data}>{form.data}</div></Field>
+              <Field label="Research's data folder"><div className="truncate py-1.5 font-mono text-xs text-fg-2" title={form.data}>{form.data}</div></Field>
             </div>
           )}
           <ErrorBox error={save.error} />
@@ -111,7 +111,7 @@ export function SyncPage({ exportsQuery }: { exportsQuery: UseQueryResult<Export
           </tbody>
         </table>
         {!exportsQuery.data?.length && <p className="text-sm text-fg-2">None yet. Sync, or unpack an export tar into the data folder's <code>exports/</code>.</p>}
-        <p className="mt-3 text-xs text-fg-3">Photos and exports stay in Studio's data folder and never go into Git. <a className="text-link" href={href('jobs')}>All runs →</a></p>
+        <p className="mt-3 text-xs text-fg-3">Photos and exports stay in Research's data folder and never go into Git. <a className="text-link" href={href('jobs')}>All runs →</a></p>
       </Card>
     </>
   )

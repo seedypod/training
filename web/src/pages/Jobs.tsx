@@ -17,7 +17,7 @@ export function JobsPage({ params }: { params: URLSearchParams }) {
   if (id) return <JobDetail id={id} />
   return (
     <>
-      <PageHeader title="Runs" sub="Every sync, training run and evaluation, newest first. Each keeps its log and output in Studio's data folder." />
+      <PageHeader title="Runs" sub="Every sync, training run and evaluation, newest first. Each keeps its log and output in Research's data folder." />
       {jobs.isLoading && <Loading />}
       <ErrorBox error={jobs.error} />
       {jobs.data?.length === 0 && <Empty>Nothing has run yet. <a className="text-link" href={href('train')}>Train a model</a> or <a className="text-link" href={href('sync')}>sync</a>.</Empty>}

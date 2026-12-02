@@ -1,7 +1,7 @@
 """Long work (syncing, training, evaluating) as subprocesses, one folder each under `data/jobs/<id>/`.
 
 `job.json` holds the state and `log.txt` the output; a training run's weights file and report land beside them.
-Jobs outlive a page reload but not the server: one still `running` when Studio starts is marked `interrupted`.
+Jobs outlive a page reload but not the server: one still `running` when Research starts is marked `interrupted`.
 """
 
 from __future__ import annotations

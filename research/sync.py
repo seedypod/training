@@ -1,6 +1,6 @@
 """Pull a unit's data: photos by rsync over SSH (incremental), then a dataset export without photos over HTTP.
 
-Read-only on the unit: one rsync, one GET. `python -m studio.sync --help`.
+Read-only on the unit: one rsync, one GET. `python -m research.sync --help`.
 """
 
 from __future__ import annotations

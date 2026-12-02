@@ -1,4 +1,4 @@
-"""Studio's API on a synthetic export: no unit, no photos of anyone's home."""
+"""Research's API on a synthetic export: no unit, no photos of anyone's home."""
 
 from __future__ import annotations
 
@@ -17,15 +17,15 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 _tmp = tempfile.TemporaryDirectory()
-os.environ["STUDIO_DATA"] = _tmp.name
+os.environ["RESEARCH_DATA"] = _tmp.name
 
 from fastapi.testclient import TestClient  # noqa: E402
 from test_pipeline import _export  # noqa: E402
 
+from research import config, evaluate, jobs, trainers  # noqa: E402
+from research.server import app  # noqa: E402
 from seedypod_training.model import PodStateNet, to_file  # noqa: E402
 from seedypod_training.preprocess import ModelInput  # noqa: E402
-from studio import config, evaluate, jobs, trainers  # noqa: E402
-from studio.server import app  # noqa: E402
 
 NAME = "seedypod-test-20261101-20261102"
 
