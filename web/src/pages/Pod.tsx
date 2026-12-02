@@ -16,8 +16,6 @@ const DARK = 0.12
 // The block's label column (doc §5), shared by the lanes and both charts so one x scale lines them all up.
 const LABEL_W = 196
 const PAD_R = 8
-// Lines break across a gap longer than this instead of drawing through it.
-const BREAK = 12 * 3600_000
 // Daily points: a day with no lit stills breaks the line.
 const DAY_BREAK = 36 * 3600_000
 // The rules lane's thresholds on leaf cover (seedypod_training/weak_labels.py): above EMPTY_COVER is sprouted, and so on.
@@ -132,9 +130,20 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
   if (!exp) return <NoExport />
   const local = lanes.find(l => l.key.startsWith('model:'))
   const dayCursor = cursor === null ? null : dayX.get(localDay(cursor, tz)) ?? null
+  // Leaf cover the same way: hourly cover swings with the light and with which pod a blob of leaves is given to, so a
+  // day's median carries the trend and its min–max the noise. Floored for the log axis.
+  const coverOf = (key: string) => {
+    const by = new Map<string, number[]>()
+    ids.forEach((id, k) => {
+      const v = byId.get(id)?.cover[key]
+      if (v !== null && v !== undefined) by.set(localDay(ts[k], tz), [...(by.get(localDay(ts[k], tz)) ?? []), Math.max(COVER_FLOOR, v)])
+    })
+    return [...by].map(([d, v]) => ({ x: dayX.get(d)!, y: median(v), lo: Math.min(...v), hi: Math.max(...v) }))
+  }
+  const sameCover = ids.every(id => byId.get(id)?.cover['exg-otsu'] === byId.get(id)?.cover['green-threshold'])
   const cover: Series[] = [
-    { label: 'exg-otsu', color: 'var(--t1)', points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['exg-otsu'] ?? null })) },
-    { label: 'green-threshold', color: 'var(--t3)', dash: true, points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['green-threshold'] ?? null })) },
+    { label: 'exg-otsu', color: 'var(--t1)', band: true, points: coverOf('exg-otsu') },
+    ...(sameCover ? [] : [{ label: 'green-threshold', color: 'var(--t3)', dash: true, band: true, points: coverOf('green-threshold') }]),
   ]
   // Midnights for the charts' x labels.
   const midnights: number[] = []
@@ -186,15 +195,15 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
                       const i = ts.indexOf(t)
                       if (i >= 0) go('captures', { cid: ids[i], slot })
                     }}
-                    tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} chance={chance} dayX={dayX.get(localDay(t, tz))} />}
+                    tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} chance={chance} cover={cover} dayX={dayX.get(localDay(t, tz))} />}
                     pill={t => when(new Date(t).toISOString(), tz)}
                   >
                     <Swimlanes lanes={lanes} classes={tl.data.classes} formatT={x => when(new Date(x).toISOString(), tz)} labelW={LABEL_W} domain={domain} shared axis={false} />
                     <ChartRow title="Chance of a plant" sub="1 − P(empty) · daily median, band min–max" series={chance} note={bootSame ? `${boot!.label} = the unit's weights, matches within 5 pts` : undefined}>
                       <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={DAY_BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={dayCursor} legend={false} axis={false} />
                     </ChartRow>
-                    <ChartRow title="Leaf cover" sub="share of the pod crop · log · the rules read the higher line" series={cover}>
-                      <LineChart series={cover} height={150} yMin={COVER_FLOOR} yMax={1} yScale="log" refs={COVER_RULES} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => (y <= COVER_FLOOR ? '≤0.1 %' : pct(y, y < 0.01 ? 1 : 0))} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
+                    <ChartRow title="Leaf cover" sub="share of the pod crop · log · daily median, band min–max · the rules read each still" series={cover} note={sameCover ? 'green-threshold reads the same as exg-otsu on every still' : undefined}>
+                      <LineChart series={cover} height={150} yMin={COVER_FLOOR} yMax={1} yScale="log" refs={COVER_RULES} gaps={gaps} breakAfter={DAY_BREAK} formatX={fmtX} formatY={y => (y <= COVER_FLOOR ? '≤0.1 %' : pct(y, y < 0.01 ? 1 : 0))} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={dayCursor} legend={false} xTicks={xTicks} />
                     </ChartRow>
                   </Crosshair>
                 </div>
@@ -284,7 +293,7 @@ function ChartRow({ title, sub, note, series, children }: { title: string, sub: 
 }
 
 // Every reader's call at the moment under the crosshair.
-function MomentTip({ t, lanes, tl, point, sown, tz, chance, dayX }: { t: number, lanes: Lane[], tl: Timeline, point?: SeriesPoint, sown?: string | null, tz?: string, chance: Series[], dayX?: number }) {
+function MomentTip({ t, lanes, tl, point, sown, tz, chance, cover, dayX }: { t: number, lanes: Lane[], tl: Timeline, point?: SeriesPoint, sown?: string | null, tz?: string, chance: Series[], cover: Series[], dayX?: number }) {
   const i = lanes[0]?.ts.indexOf(t) ?? -1
   const n = daysSince(sown, new Date(t).toISOString(), tz)
   return (
@@ -326,6 +335,10 @@ function MomentTip({ t, lanes, tl, point, sown, tz, chance, dayX }: { t: number,
       {point && (
         <div className="tabular mt-1.5 border-t border-line pt-1.5 text-fg-2">
           cover {pct(point.cover['exg-otsu'], 1)} <span className="text-fg-3">exg-otsu</span> · {pct(point.cover['green-threshold'], 1)} <span className="text-fg-3">thr</span>
+          {(() => {
+            const p = cover[0]?.points.find(q => q.x === dayX)
+            return p && p.y !== null ? <div className="text-fg-3">that day: median {pct(p.y, 1)} ({pct(p.lo, 1)}–{pct(p.hi, 1)})</div> : null
+          })()}
         </div>
       )}
       <div className="mt-1.5 text-fg-3">Click to open the still</div>
