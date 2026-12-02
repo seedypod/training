@@ -10,7 +10,8 @@ Under `data/labels/`:
 - `verified.jsonl`: rewritten after every review, the reviewed labels training reads with `--labels-file`.
 
 The unit's own labels stay on the unit and in its exports; where both exist, training takes the unit's.
-`python -m research.labels import --labeller NAME [--sheets DIR] answers.jsonl` imports a labeller's answers.
+`python -m research.labels import --labeller NAME [--sheets DIR] answers.jsonl` imports a labeller's answers;
+`python -m research.labels score --labeller NAME --export EXPORT` measures it against the unit's human labels.
 """
 
 from __future__ import annotations
@@ -170,6 +171,28 @@ def from_sheets(sheets: Path, answers: list[dict]) -> list[dict]:
     return out
 
 
+def score(export_name: str, labeller: str) -> dict:
+    """A labeller against the unit's human labels on the same crops: exact agreement, agreement on what it did call,
+    the same on the model's classes (seeded counts as empty), and recall per label."""
+    data = store.load(export_name)
+    pairs = [(data.labels[k]["label"], c["label"]) for k, c in candidates(labeller).items() if k in data.labels]
+    called = [(h, p) for h, p in pairs if p != UNCLEAR]
+    model = {"seeded": "empty"}
+    recall = {}
+    for label in LABELS:
+        mine = [p for h, p in pairs if h == label]
+        if mine:
+            recall[label] = {"found": sum(p == label for p in mine), "of": len(mine)}
+    return {
+        "crops": len(pairs),
+        "unclear": len(pairs) - len(called),
+        "exact": round(sum(h == p for h, p in pairs) / len(pairs), 3) if pairs else None,
+        "called": round(sum(h == p for h, p in called) / len(called), 3) if called else None,
+        "modelClasses": round(sum(model.get(h, h) == model.get(p, p) for h, p in called) / len(called), 3) if called else None,
+        "recall": recall,
+    }
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Import a labeller's answers into data/labels/candidates/")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -177,7 +200,13 @@ def main(argv: list[str] | None = None) -> None:
     imp.add_argument("--labeller", required=True, help="e.g. claude-haiku-5-5")
     imp.add_argument("--sheets", type=Path, help="The contact-sheet folder the answers refer to (sheet + index)")
     imp.add_argument("answers", type=Path, help="JSONL: {captureId, slot, label} or, with --sheets, {sheet, index, label}")
+    sc = sub.add_parser("score", help="Score a labeller against the unit's human labels")
+    sc.add_argument("--labeller", required=True)
+    sc.add_argument("--export", required=True)
     args = ap.parse_args(argv)
+    if args.cmd == "score":
+        print(json.dumps(score(args.export, args.labeller), indent=2))
+        return
     rows = _jsonl(args.answers)
     if args.sheets:
         rows = from_sheets(args.sheets, rows)

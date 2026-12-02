@@ -121,7 +121,14 @@ class Labels(unittest.TestCase):
                                             {"sheet": "sheet-0001", "index": 2, "label": "unclear"}])
             with self.assertRaises(ValueError):
                 labels.from_sheets(out, [{"sheet": "sheet-0009", "index": 1, "label": "empty"}])
+            pods = sheets.render(NAME, picks, Path(d) / "by-pod", per=16, by_pod=True)
+            self.assertEqual(len(pods["sheets"]), 15)  # one sheet per pod
+            self.assertEqual({t["slot"] for t in pods["sheets"]["sheet-0004"]}, {4})
+            shown = sheets.reference(NAME, Path(d) / "ref", per_class=2)
+            self.assertEqual(shown, {("upper-a", 4)})  # the one labelled crop on a lit still
+            self.assertTrue((Path(d) / "ref" / "reference.jpg").exists())
         self.assertEqual(labels.import_candidates("test-labeller", rows), 2)
+        self.assertEqual(labels.score(NAME, "test-labeller")["crops"], 0)  # neither tile is a crop the unit labelled
         with self.assertRaises(ValueError):
             labels.import_candidates("test-labeller", [{"captureId": "upper-a", "slot": 1, "label": "huge"}])
         q = self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller").json()
