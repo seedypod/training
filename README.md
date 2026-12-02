@@ -28,7 +28,10 @@ uv run --locked python scripts/train.py --pod seedypod.local --days 30 --version
 
 `--pod` downloads a dataset export with photos from the unit (`GET /api/datasets/export`,
 read-only; it is a Pi Zero, so it takes a minute). `--export` takes an export you already
-downloaded (the tar or its unpacked folder). Everything lands in `--out` (default
+downloaded (the tar or its unpacked folder). Over the unit's Wi-Fi the photos are most of
+the wait, so an export made without them (`images=0`) plus `--images <folder>` of
+`<captureId>.jpg` copied with rsync from `/opt/seedypod/data/captures` is quicker to refresh.
+Everything lands in `--out` (default
 `data/run/`, ignored by Git):
 
 - `pod-state.json`: the weights file core reads.
@@ -59,7 +62,8 @@ a new `--version` so its results sit beside the previous model's.
 Labels come from the export, in this order:
 
 1. **Human labels** (core #184): `labels.jsonl`, one row per pod a grower tagged, with the
-   pixel crop (`region`) and box (`box`) core used.
+   pixel crop (`region`) and box (`box`) core used. `seeded` (nothing visible yet) trains as
+   `empty`; the model has no class for it.
 2. **Weak labels** (`seedypod_training/weak_labels.py`) for everything else: whether the pod
    was planted by the still's date and how long before (`pods.json`), and the rule-based
    analysers' leaf cover (`analyses.jsonl`). A pod nobody planted that reads 0.5 % cover or
