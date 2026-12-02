@@ -55,11 +55,14 @@ export type SlotDetail = {
   cover: Record<string, number>
   device: Record<string, DeviceReading>
   pod: Pod | null
+  // What leaf cover alone says (empty / sprouted / growing / ready), null without cover.
+  rules?: string | null
 }
 
 export type CaptureDetail = {
   capture: { id: string, camera: string, ts: string }
   photo: boolean
+  file?: string | null
   width: number
   height: number
   brightness: number | null
@@ -179,6 +182,8 @@ export type Timeline = {
   // `gaps`: [start, end] of every stretch with no still at all (the unit wasn't capturing), not lights-off nights.
   cameras: Record<string, { ids: string[], ts: string[], gaps: [string, string][] }>
   slots: Record<string, Record<string, TimelineCell[]>>
+  // slot -> reader -> still indices a human called `seeded` (the cells read empty, as training does).
+  seeded?: Record<string, Record<string, number[]>>
 }
 
 export type Settings = { pod: string, ssh: string, remoteCaptures: string, images: string, days: number, data: string }

@@ -268,12 +268,14 @@ def capture_detail(name: str, cid: str) -> dict:
             "box": {"x": r.x / width, "y": r.y / height, "w": r.w / width, "h": r.h / height},
             "label": data.labels.get((cid, slot)),
             "cover": data.export.cover.get((cid, slot), {}),
+            # What leaf cover alone says (the timeline's rules lane), so the viewer can colour cover by it.
+            "rules": rule_class(max(cover.values())) if (cover := data.export.cover.get((cid, slot))) else None,
             "device": data.device.get((cid, slot), {}),
             "pod": pods.get(slot),
         })
     same = sorted((c for c in data.export.captures if c["camera"] == cap["camera"]), key=lambda c: c["ts"])
     i = next(k for k, c in enumerate(same) if c["id"] == cid)
-    return {"capture": cap, "photo": path is not None, "width": width, "height": height,
+    return {"capture": cap, "photo": path is not None, "file": path.name if path else None, "width": width, "height": height,
             "brightness": images.brightness(path) if path else None, "slots": slots,
             "prev": same[i - 1]["id"] if i > 0 else None, "next": same[i + 1]["id"] if i + 1 < len(same) else None}
 

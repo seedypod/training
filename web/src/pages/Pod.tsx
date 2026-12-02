@@ -1,196 +1,431 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { api, img, paths, type CaptureRow, type Overview, type Pod, type SeriesPoint } from '../api'
-import { LineChart } from '../components/charts'
-import { StateLegend, Swimlanes } from '../components/Swimlanes'
-import { Card, ErrorBox, Loading, PageHeader, StateChip, cx } from '../components/ui'
+import { Download } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { api, img, paths, type LabelRow, type Model, type Overview, type Pod, type SeriesPoint, type Timeline } from '../api'
+import { LineChart, LineSwatch, type Series } from '../components/charts'
+import { Crosshair, daysSince, FilmstripTile } from '../components/pod'
+import { readerLook } from '../components/Readers'
+import { MAX_GAP, StateLegend, Swimlanes, type Lane } from '../components/Swimlanes'
+import { Button, Card, cx, ErrorBox, Loading, PageHeader, StateChip, Suggest, Tag } from '../components/ui'
 import { day, pct, when } from '../lib/format'
 import { go, href } from '../lib/router'
 import { gapsOf, lanesFor, useTimeline } from '../lib/timeline'
 import { NoExport } from './Overview'
 
 const DARK = 0.12
+// The block's label column (doc §5), shared by the lanes and both charts so one x scale lines them all up.
+const LABEL_W = 196
+const PAD_R = 8
+// Lines break across a gap longer than this instead of drawing through it.
+const BREAK = 12 * 3600_000
+
+// A human label that can't be right given when the pod was sown: worth a second look before it trains anything.
+export function contradiction(r: LabelRow): string | null {
+  if (r.label === 'empty') return null
+  if (!r.plantedAt || r.daysSinceSowing === null) return `labelled ${r.label}, but nothing was sown on record then`
+  const n = r.daysSinceSowing
+  if (n < 0) return `labelled ${r.label} ${-n} days before sowing`
+  const soonest: Record<string, number> = { sprouted: 2, growing: 5, ready: 14 }
+  if (soonest[r.label] !== undefined && n < soonest[r.label]) return `${r.label} on day ${n}: too soon after sowing`
+  return null
+}
+
+function localDay(ts: string | number, tz?: string): string {
+  return new Date(ts).toLocaleDateString('en-CA', { timeZone: tz })
+}
+
+// The first day a reader's calls were mostly something other than empty, and stayed so the next day it saw the pod:
+// one noisy afternoon isn't leaving empty.
+function leftEmpty(lane: Lane, tz?: string): number | null {
+  const days = new Map<string, { first: number, n: number, plant: number }>()
+  lane.cells.forEach((c, i) => {
+    if (!c) return
+    const k = localDay(lane.ts[i], tz)
+    const d = days.get(k) ?? { first: lane.ts[i], n: 0, plant: 0 }
+    d.n += 1
+    if (c[0] !== 0) d.plant += 1
+    days.set(k, d)
+  })
+  const seen = [...days.values()].sort((a, b) => a.first - b.first)
+  const mostly = (d: { n: number, plant: number }) => d.plant * 2 > d.n
+  const i = seen.findIndex((d, k) => mostly(d) && (k + 1 === seen.length || mostly(seen[k + 1])))
+  return i >= 0 ? seen[i].first : null
+}
 
 export function PodPage({ exp, params }: { exp: string | null, params: URLSearchParams }) {
   const slot = Math.min(30, Math.max(1, Number(params.get('slot')) || 1))
+  const cid = params.get('cid')
   const q = useQuery({ queryKey: ['slot', exp, slot], queryFn: () => api.get<SeriesPoint[]>(paths.slot(exp!, slot)), enabled: !!exp })
   const o = useQuery({ queryKey: ['overview', exp], queryFn: () => api.get<Overview>(paths.exp(exp!)), enabled: !!exp })
+  const lq = useQuery({ queryKey: ['labels', exp], queryFn: () => api.get<LabelRow[]>(paths.labels(exp!)), enabled: !!exp })
   const tl = useTimeline(exp, [slot])
-  const lanes = useMemo(() => (tl.data ? lanesFor(tl.data, slot) : []), [tl.data, slot])
-  // Each reader's call on a given still, for the day-by-day strip.
-  const callOn = (key: string, id: string) => {
-    const lane = lanes.find(l => l.key === key)
-    const i = lane ? lane.ids.indexOf(id) : -1
-    return i >= 0 ? lane!.cells[i] : null
-  }
-  const local = lanes.find(l => l.key.startsWith('model:'))
-  const gaps = useMemo(() => (tl.data ? gapsOf(tl.data, slot) : []), [tl.data, slot])
-  const lit = useMemo(() => (q.data ?? []).filter(p => p.photo && (p.brightness ?? 0) >= DARK), [q.data])
-  // One frame a day: that day's brightest still, so the strip compares like with like.
-  const daily = useMemo(() => {
-    const best = new Map<string, SeriesPoint>()
-    for (const p of lit) {
-      const k = p.ts.slice(0, 10)
-      const cur = best.get(k)
-      if (!cur || (p.brightness ?? 0) > (cur.brightness ?? 0)) best.set(k, p)
-    }
-    return [...best.values()]
-  }, [lit])
-  if (!exp) return <NoExport />
-  const pod = o.data?.pods.find(p => p.slot === slot)
+  const [cursor, setCursor] = useState<number | null>(null)
   const tz = o.data?.unit?.timezone
-  const labelled = (q.data ?? []).filter(p => p.label)
+  const pod = o.data?.pods.find(p => p.slot === slot)
+  const byId = useMemo(() => new Map((q.data ?? []).map(p => [p.id, p])), [q.data])
+  const models = useQuery({ queryKey: ['models'], queryFn: () => api.get<Model[]>('/api/models') })
+
+  const lanes = useMemo<Lane[]>(() => {
+    if (!tl.data) return []
+    // Reader colours in fixed roles (doc §1), the same as Timeline and Evaluate draw them.
+    const meta = Object.fromEntries((models.data ?? []).map(m => [m.id, m]))
+    const unitRevisions = tl.data.readers.find(r => r.key.startsWith('device:'))?.revisions ?? []
+    const rings = tl.data.seeded?.[String(slot)] ?? {}
+    return lanesFor(tl.data, slot).map((l) => {
+      const ringed = rings[l.key] ? l.cells.map((_, i) => rings[l.key].includes(i)) : undefined
+      const look = readerLook(l.key, meta, l.label, unitRevisions)
+      return { ...l, color: look.color, dashed: look.dashed, ringed }
+    })
+  }, [tl.data, slot, models.data])
+  const ts = lanes[0]?.ts ?? []
+  const ids = lanes[0]?.ids ?? []
+  const domain: [number, number] = ts.length ? [ts[0], ts[ts.length - 1]] : [0, 1]
+  const gaps = useMemo(() => (tl.data ? gapsOf(tl.data, slot) : []), [tl.data, slot])
+
+  const labels = useMemo(() => (lq.data ?? []).filter(r => r.slot === slot).sort((a, b) => a.ts.localeCompare(b.ts)), [lq.data, slot])
+  const flagged = labels.map(r => [r, contradiction(r)] as const).filter((x): x is readonly [LabelRow, string] => x[1] !== null)
+
+  const nearest = (t: number): number => {
+    let best = -1
+    for (let i = 0; i < ts.length; i++) if (best < 0 || Math.abs(ts[i] - t) < Math.abs(ts[best] - t)) best = i
+    return best >= 0 && Math.abs(ts[best] - t) <= MAX_GAP ? best : -1
+  }
+
+  if (!exp) return <NoExport />
+  const local = lanes.find(l => l.key.startsWith('model:'))
+  const probLanes = lanes.filter(l => l.key.startsWith('device:') || l.key.startsWith('model:'))
+  const chance: Series[] = probLanes.map(l => ({ label: l.label, color: l.color!, dash: l.dashed, points: l.ts.map((t, k) => ({ x: t, y: l.cells[k]?.[2] ?? null })) }))
+  const cover: Series[] = [
+    { label: 'exg-otsu', color: 'var(--brand)', points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['exg-otsu'] ?? null })) },
+    { label: 'green-threshold', color: 'var(--brand2)', dash: true, points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['green-threshold'] ?? null })) },
+  ]
+  // Midnights for the charts' x labels.
+  const midnights: number[] = []
+  if (ts.length) {
+    const d = new Date(domain[0])
+    d.setHours(0, 0, 0, 0)
+    for (let t = d.getTime() + 86400_000; t < domain[1]; t += 86400_000) midnights.push(t)
+  }
+  // Thinned like the lanes' axis above them (a label every ~70 px), so the dates line up.
+  const xTicks = (plot: number) => midnights.filter((_, i) => i % Math.max(1, Math.ceil(midnights.length / Math.max(1, Math.floor(plot / 70)))) === 0)
+  const coverMax = Math.max(0, ...cover.flatMap(c => c.points.map(p => p.y ?? 0)))
+  const fmtX = (x: number) => new Date(x).toLocaleDateString(undefined, { timeZone: tz, month: 'short', day: 'numeric' })
+  const camera = slot <= 15 ? 'upper' : 'lower'
+
   return (
     <>
       <PageHeader
         title={`Pod ${slot}${pod?.plant ? ` · ${pod.plant}` : ''}`}
-        sub={pod?.plantedAt ? `Sown ${pod.plantedAt} · ${pod.status ?? ''} · ${slot <= 15 ? 'upper' : 'lower'} camera` : `${slot <= 15 ? 'Upper' : 'Lower'} camera · nothing planted on record`}
+        sub={pod?.plantedAt
+          ? `Sown ${day(`${pod.plantedAt.slice(0, 10)}T12:00:00Z`)} · ${pod.status ?? ''} · ${camera} camera`
+          : `${camera === 'upper' ? 'Upper' : 'Lower'} camera · nothing planted on record`}
       />
-      <PodPicker exp={exp} slot={slot} pods={o.data?.pods ?? []} />
-      {q.isLoading && <Loading />}
-      <ErrorBox error={q.error} />
+      <PodPicker slot={slot} pods={o.data?.pods ?? []} />
+      {q.isLoading && <Loading what="Reading this pod's stills" />}
+      <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+      {pod?.plantedAt && lanes.length > 0 && <Story slot={slot} pod={pod} lanes={lanes} labels={labels} flagged={flagged.map(f => f[0])} tz={tz} />}
       {q.data && (
-        <div className="space-y-5">
+        <>
           <Card
             title="Classifiers over time"
-            actions={tl.isFetching ? <span className="text-xs text-fg-3">Running the local models over every still (first time only)…</span> : <span className="text-xs text-fg-3">Click to open that still</span>}
+            sub="lit stills only · hover for every reader at that moment · click to open the still"
+            actions={tl.isFetching ? <span className="text-xs text-fg-3">Running the local models over every still (first time only)…</span> : undefined}
           >
-            <StateLegend />
-            {tl.data && (
-              <Swimlanes
-                lanes={lanes}
-                classes={tl.data.classes}
-                formatT={t => when(new Date(t).toISOString(), tz)}
-                onPick={(lane, i) => go('captures', { cid: lane.ids[i], slot })}
-              />
-            )}
             {tl.isLoading && <Loading what="Reading every classifier" />}
             <ErrorBox error={tl.error} />
-            <p className="mt-2 text-xs text-fg-3">Lit stills only. The unit's lane is what the unit stored; local lanes run each model here on the same crops. Leaf cover rules can't tell ready or unhealthy.</p>
+            {tl.data && lanes.length > 0 && (
+              <div className="overflow-x-auto">
+                <div className="min-w-[900px]">
+                  <StateLegend seeded />
+                  <Crosshair
+                    domain={domain}
+                    labelW={LABEL_W}
+                    padRight={PAD_R}
+                    snap={(t) => {
+                      const i = nearest(t)
+                      return i >= 0 ? ts[i] : null
+                    }}
+                    onMove={setCursor}
+                    onPick={(t) => {
+                      const i = ts.indexOf(t)
+                      if (i >= 0) go('captures', { cid: ids[i], slot })
+                    }}
+                    tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} />}
+                  >
+                    <Swimlanes lanes={lanes} classes={tl.data.classes} formatT={x => when(new Date(x).toISOString(), tz)} labelW={LABEL_W} domain={domain} shared />
+                    <ChartRow title="Chance of a plant" sub="1 − P(empty)" series={chance}>
+                      <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
+                    </ChartRow>
+                    <ChartRow title="Leaf cover" sub="share of the pod crop" series={cover}>
+                      <LineChart series={cover} height={150} yMin={0} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, coverMax < 0.05 ? 1 : 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
+                    </ChartRow>
+                  </Crosshair>
+                </div>
+              </div>
+            )}
+            <p className="mt-2 text-xs text-fg-3">The unit's lane is what the unit stored; local lanes run each model here on the same crops. Leaf cover rules can't tell ready or unhealthy.</p>
           </Card>
-          {lanes.some(l => l.cells.some(c => c?.[2] !== null && c?.[2] !== undefined)) && (
-            <Card title="Chance of a plant (1 − P(empty))" actions={<span className="text-xs text-fg-3">Click to open that still</span>}>
-              <LineChart
-                series={lanes.filter(l => l.key.startsWith('device:') || l.key.startsWith('model:')).slice(0, 3).map((l, i) => ({
-                  label: l.label,
-                  color: `var(--reader-${i + 1})`,
-                  points: l.ts.map((t, k) => ({ x: t, y: l.cells[k]?.[2] ?? null })),
-                }))}
-                yMin={0}
-                yMax={1}
-                gaps={gaps}
-                formatX={x => when(new Date(x).toISOString(), tz)}
-                formatY={y => pct(y, 0)}
-                onPick={(x) => {
-                  const l = lanes[0]
-                  const i = l?.ts.indexOf(x) ?? -1
-                  if (i >= 0) go('captures', { cid: l.ids[i], slot })
-                }}
-              />
-            </Card>
-          )}
-          <Card title="Leaf cover, lit stills" actions={<span className="text-xs text-fg-3">Click to open that still</span>}>
-            <LineChart
-              series={[
-                { label: 'exg-otsu', color: 'var(--brand)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['exg-otsu'] ?? null })) },
-                { label: 'green-threshold', color: 'var(--brand2)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['green-threshold'] ?? null })) },
-              ]}
-              yMin={0}
-              gaps={gaps}
-              formatX={x => when(new Date(x).toISOString(), tz)}
-              formatY={y => pct(y, 1)}
-              onPick={(x) => {
-                const p = lit.find(v => Date.parse(v.ts) === x)
-                if (p) go('captures', { cid: p.id, slot })
-              }}
-            />
-          </Card>
-          <Card title={`Day by day (${daily.length} days)`}>
-            <div className="flex gap-2 overflow-x-auto pb-2">
-              {daily.map(p => (
-                <a key={p.id} href={href('captures', { cid: p.id, slot })} className="w-36 shrink-0">
-                  <img loading="lazy" src={img.crop(exp, p.id, slot, 160)} alt={`Pod ${slot} on ${day(p.ts, tz)}`} className="aspect-square w-full rounded-[6px] bg-app object-contain" />
-                  <div className="mt-1 text-xs text-fg-2">{day(p.ts, tz)}</div>
-                  <div className="mt-0.5 space-y-0.5">
-                    <div className="flex items-center gap-1 text-[10px] text-fg-3">
-                      unit
-                      <StateChip state={p.device['pod-state']?.state} conf={p.device['pod-state']?.confidence} title="The unit's pod-state reading" />
-                    </div>
-                    {local && (() => {
-                      const c = callOn(local.key, p.id)
-                      return (
-                        <div className="flex items-center gap-1 text-[10px] text-fg-3" title={local.label}>
-                          local
-                          <StateChip state={c ? tl.data!.classes[c[0]] : null} conf={c?.[1]} title={local.label} />
-                        </div>
-                      )
-                    })()}
-                  </div>
-                  <div className="tabular text-xs text-fg-3">cover {pct(p.cover['exg-otsu'], 1)}</div>
-                </a>
-              ))}
-            </div>
-          </Card>
-          <Card title={`Labels on this pod (${labelled.length})`}>
-            {labelled.length === 0
-              ? <p className="text-sm text-fg-2">None in this window.</p>
+          <DayByDay exp={exp} slot={slot} points={q.data} lanes={lanes} classes={tl.data?.classes ?? []} sown={pod?.plantedAt} tz={tz} current={cursor ?? (cid ? byId.get(cid)?.ts ?? null : null)} local={local} />
+          <Card title="Labels on this pod" sub={`${labels.length} from the unit`}>
+            {labels.length === 0
+              ? <p className="text-[13px] text-fg-2">None in this window.</p>
               : (
-                  <div className="flex flex-wrap gap-2">
-                    {labelled.map(p => (
-                      <a key={p.id} href={href('captures', { cid: p.id, slot })} className="w-24">
-                        <img loading="lazy" src={img.crop(exp, p.id, slot, 120)} alt="" className="aspect-square w-full rounded-[6px] bg-app object-contain" />
-                        <StateChip state={p.label} />
-                        <div className="text-xs text-fg-3">{day(p.ts, tz)}</div>
-                      </a>
-                    ))}
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {labels.map((r) => {
+                      const why = contradiction(r)
+                      return (
+                        <a
+                          key={r.captureId}
+                          href={href('captures', { cid: r.captureId, slot })}
+                          className={cx('w-[120px] shrink-0 rounded-[8px] border p-1.5', why ? 'border-warn/50 bg-warnbg' : 'border-line')}
+                        >
+                          <img loading="lazy" src={img.crop(exp, r.captureId, slot, 160)} alt={`Pod ${slot}, ${r.label}`} className="aspect-square w-full rounded-[6px] bg-app object-cover" />
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <StateChip state={r.label} sm />
+                            {r.source && <Tag tone={r.source === 'corrected' ? 'ok' : undefined}>{r.source}</Tag>}
+                          </div>
+                          <div className="mt-1 text-[11px] text-fg-3">
+                            {day(r.ts, tz)}
+                            {r.daysSinceSowing !== null && ` · day ${r.daysSinceSowing}`}
+                          </div>
+                          {why && <div className="mt-1 text-[11px] leading-snug text-warn">⚑ {why}</div>}
+                        </a>
+                      )
+                    })}
                   </div>
                 )}
+            {flagged.length > 0 && (
+              <div className="mt-3">
+                <Suggest title={`Flag ${flagged.length} label${flagged.length === 1 ? '' : 's'}`}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="flex-1 text-xs text-fg-2">Labels are edited on the unit; this builds a list of the ones that contradict the sowing date, to fix there.</p>
+                    <Button small icon={<Download />} onClick={() => exportFlagged(slot, flagged)}>Export flagged.csv</Button>
+                  </div>
+                </Suggest>
+              </div>
+            )}
           </Card>
-        </div>
+        </>
       )}
     </>
   )
 }
 
-// Every pod as it looks in the newest lit still of its camera, numbered and named, so you pick by sight.
-function PodPicker({ exp, slot, pods }: { exp: string, slot: number, pods: Pod[] }) {
-  const caps = useQuery({ queryKey: ['captures', exp], queryFn: () => api.get<CaptureRow[]>(paths.captures(exp)) })
-  const latest = useMemo(() => {
-    const out: Record<string, string> = {}
-    for (const c of caps.data ?? []) {
-      if (c.photo && (c.brightness ?? 0) >= DARK) out[c.camera] = c.id
+const pctOf = (v: number | null | undefined) => (v === null || v === undefined ? 'no call' : `${Math.round(v * 100)}% sure`)
+
+function exportFlagged(slot: number, rows: readonly (readonly [LabelRow, string])[]) {
+  const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`
+  const csv = [['captureId', 'slot', 'ts', 'label', 'source', 'daysSinceSowing', 'reason'].join(','),
+    ...rows.map(([r, why]) => [r.captureId, r.slot, r.ts, r.label, r.source, r.daysSinceSowing, why].map(esc).join(','))].join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([`${csv}\n`], { type: 'text/csv' }))
+  a.download = `pod-${slot}-flagged.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+// A chart inside the crosshair block: its title and legend sit in the label column, left of the y-axis.
+function ChartRow({ title, sub, series, children }: { title: string, sub: string, series: Series[], children: React.ReactNode }) {
+  return (
+    <div className="relative mt-3 border-t border-line pt-3">
+      <div className="pointer-events-none absolute top-3 left-0 w-[150px]">
+        <div className="text-[13px] font-semibold">{title}</div>
+        <div className="text-[11px] text-fg-3">{sub}</div>
+        <div className="mt-1.5 space-y-0.5">
+          {series.map(s => (
+            <div key={s.label} className="flex items-center gap-1.5 text-[11px] text-fg-2">
+              <LineSwatch color={s.color} dashed={s.dash} />
+              <span className="truncate">{s.label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// Every reader's call at the moment under the crosshair.
+function MomentTip({ t, lanes, tl, point, sown, tz }: { t: number, lanes: Lane[], tl: Timeline, point?: SeriesPoint, sown?: string | null, tz?: string }) {
+  const i = lanes[0]?.ts.indexOf(t) ?? -1
+  const n = daysSince(sown, new Date(t).toISOString(), tz)
+  return (
+    <>
+      <div className="mb-1.5 text-fg-2">
+        {when(new Date(t).toISOString(), tz)}
+        {n !== null && n >= 0 && <span className="text-fg-3">{` · day ${n}`}</span>}
+      </div>
+      {lanes.map((l) => {
+        const c = i >= 0 ? l.cells[i] : null
+        const state = c ? (l.ringed?.[i] ? 'seeded' : tl.classes[c[0]]) : null
+        return (
+          <div key={l.key} className="flex items-center justify-between gap-3 py-0.5">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-fg-2">
+              {l.sparse ? <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} /> : <LineSwatch color={l.color ?? 'var(--t3)'} dashed={l.dashed} />}
+              <span className="truncate">{l.label}</span>
+            </span>
+            {state ? <StateChip state={state} conf={c?.[1]} sm /> : <span className="text-fg-3">–</span>}
+          </div>
+        )
+      })}
+      {point && (
+        <div className="tabular mt-1.5 border-t border-line pt-1.5 text-fg-2">
+          cover {pct(point.cover['exg-otsu'], 1)} <span className="text-fg-3">exg-otsu</span> · {pct(point.cover['green-threshold'], 1)} <span className="text-fg-3">thr</span>
+        </div>
+      )}
+      <div className="mt-1.5 text-fg-3">Click to open the still</div>
+    </>
+  )
+}
+
+// The pod's story in plain words: when you saw it come up, and when each reader stopped calling it empty.
+function Story({ slot, pod, lanes, labels, flagged, tz }: { slot: number, pod: Pod, lanes: Lane[], labels: LabelRow[], flagged: LabelRow[], tz?: string }) {
+  const human = labels.find(r => r.label !== 'empty' && r.label !== 'seeded' && !flagged.includes(r))
+  const readers = lanes.filter(l => !l.sparse).map(l => ({ lane: l, at: leftEmpty(l, tz) }))
+  if (!human && readers.every(r => r.at === null)) return null
+  const last = lanes[0].ts.at(-1)!
+  const lastDay = daysSince(pod.plantedAt, new Date(last).toISOString(), tz)
+  const humanAt = human ? Date.parse(human.ts) : null
+  const lag = (at: number) => (humanAt === null ? '' : (() => {
+    const d = Math.round((Date.parse(localDay(at, tz)) - Date.parse(localDay(humanAt, tz))) / 86400_000)
+    return d === 0 ? ' (same day)' : d > 0 ? ` (${d} day${d === 1 ? '' : 's'} later)` : ` (${-d} day${d === -1 ? '' : 's'} earlier)`
+  })())
+  const name = (l: Lane) => (l.key.startsWith('device:') ? `the unit's ${l.key.slice(7)}` : l.key === 'rules' ? 'the leaf cover rules' : l.label)
+  // Red when the unit (what the app shows people) never caught up, or trailed your label by 3 days or more.
+  const unit = readers.find(r => r.lane.key.startsWith('device:'))
+  const late = !!human && !!unit && (unit.at === null || (unit.at - humanAt!) >= 3 * 86400_000)
+  return (
+    <div className={cx('rounded-card border px-4 py-3 text-[13px]', late ? 'border-danger/40 bg-badbg' : 'border-line bg-surface')}>
+      <div className={cx('font-semibold', late ? 'text-danger' : 'text-fg')}>
+        {human
+          ? `Pod ${slot}${pod.plant ? ` (${pod.plant})` : ''} was ${human.label} by ${day(human.ts, tz)}, day ${human.daysSinceSowing}, by your label.`
+          : `No label of yours says pod ${slot} has come up yet.`}
+      </div>
+      <ul className="mt-1 space-y-0.5 text-fg-2">
+        {readers.map(({ lane, at }) => (
+          <li key={lane.key} className="flex items-center gap-1.5">
+            <LineSwatch color={lane.color ?? 'var(--t3)'} dashed={lane.dashed} />
+            <span>
+              {at === null
+                ? <>{name(lane)} <span className={late && lane === unit?.lane ? 'font-semibold text-danger' : 'text-fg'}>never left empty</span>: still empty on {day(new Date(last).toISOString(), tz)}{lastDay !== null ? `, day ${lastDay}` : ''}.</>
+                : <>{name(lane)} left empty on <span className="text-fg">{day(new Date(at).toISOString(), tz)}</span>{lag(at)}.</>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// One frame a day: that day's brightest lit still, so the strip compares like with like. Days with none say so.
+function DayByDay({ exp, slot, points, lanes, classes, sown, tz, current, local }: {
+  exp: string
+  slot: number
+  points: SeriesPoint[]
+  lanes: Lane[]
+  classes: string[]
+  sown?: string | null
+  tz?: string
+  current: number | string | null
+  local?: Lane
+}) {
+  const days = useMemo(() => {
+    const best = new Map<string, SeriesPoint>()
+    for (const p of points) {
+      if (!p.photo || (p.brightness ?? 0) < DARK) continue
+      const k = localDay(p.ts, tz)
+      const cur = best.get(k)
+      if (!cur || (p.brightness ?? 0) > (cur.brightness ?? 0)) best.set(k, p)
+    }
+    if (!points.length) return []
+    const out: { day: string, p: SeriesPoint | null }[] = []
+    const end = localDay(points[points.length - 1].ts, tz)
+    for (let d = localDay(points[0].ts, tz); d <= end; d = new Date(Date.parse(`${d}T12:00:00Z`) + 86400_000).toISOString().slice(0, 10)) {
+      out.push({ day: d, p: best.get(d) ?? null })
     }
     return out
-  }, [caps.data])
+  }, [points, tz])
+  const currentDay = current === null ? null : localDay(current, tz)
+  const callOn = (lane: Lane | undefined, id: string) => {
+    const i = lane ? lane.ids.indexOf(id) : -1
+    return i >= 0 ? lane!.cells[i] : null
+  }
+  const unitLane = lanes.find(l => l.key.startsWith('device:'))
+  const label = (d: string) => {
+    const n = sown ? Math.round((Date.parse(d) - Date.parse(sown.slice(0, 10))) / 86400_000) : null
+    return `${day(`${d}T12:00:00Z`, 'UTC')}${n !== null && n >= 0 ? ` · d${n}` : ''}`
+  }
+  return (
+    <Card title="Day by day" sub={`${days.filter(d => d.p).length} of ${days.length} days · brightest lit still each day`}>
+      <div className="flex gap-2.5 overflow-x-auto p-1 pb-2">
+        {days.map(({ day: d, p }) => {
+          if (!p) return <FilmstripTile key={d} missing title="" caption={label(d)} />
+          const u = callOn(unitLane, p.id)
+          const m = callOn(local, p.id)
+          return (
+            <FilmstripTile
+              key={d}
+              href={href('captures', { cid: p.id, slot })}
+              src={img.crop(exp, p.id, slot, 208)}
+              title={`Pod ${slot}, ${when(p.ts, tz)}`}
+              caption={label(d)}
+              current={currentDay === d}
+              cover={`cover ${pct(p.cover['exg-otsu'], 1)}`}
+              chips={(
+                <>
+                  <div className="flex items-center gap-1" title={`Unit: ${pctOf(u?.[1])}`}>
+                    <LineSwatch color="var(--r-red)" />
+                    <StateChip state={u ? classes[u[0]] : null} sm />
+                  </div>
+                  {local && (
+                    <div className="flex items-center gap-1" title={`${local.label}: ${pctOf(m?.[1])}`}>
+                      <LineSwatch color={local.color ?? 'var(--r-green)'} dashed={local.dashed} />
+                      <StateChip state={m ? classes[m[0]] : null} sm />
+                    </div>
+                  )}
+                </>
+              )}
+            />
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
+
+// 2 rows × 15 slots, upper and lower camera: planted pods brighter, the current one in brand.
+function PodPicker({ slot, pods }: { slot: number, pods: Pod[] }) {
   const plant = new Map(pods.map(p => [p.slot, p.plant]))
   return (
-    <div className="mb-5 space-y-3">
-      {(['upper', 'lower'] as const).map((camera, row) => (
-        <div key={camera}>
-          <div className="mb-1 text-xs text-fg-3">{camera === 'upper' ? 'Upper camera' : 'Lower camera'}</div>
-          <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 xl:grid-cols-[repeat(15,minmax(0,1fr))]">
-            {Array.from({ length: 15 }, (_, i) => i + 1 + row * 15).map((s) => {
-              const name = plant.get(s)
-              const cid = latest[camera]
-              return (
-                <a
-                  key={s}
-                  href={href('pod', { slot: s })}
-                  aria-current={s === slot ? 'page' : undefined}
-                  title={name ?? 'Nothing planted on record'}
-                  className={cx('group block rounded-[6px] border p-0.5', s === slot ? 'border-fg bg-active' : 'border-line hover:border-fg-3')}
-                >
-                  <div className="relative aspect-square overflow-hidden rounded-[4px] bg-app">
-                    {cid && <img loading="lazy" src={img.crop(exp, cid, s, 120)} alt="" className={cx('size-full object-cover', !name && 'opacity-40')} />}
-                    <span className="tabular absolute top-0.5 left-0.5 rounded-[3px] bg-black/70 px-1 font-mono text-[10px] leading-4 text-white">{s}</span>
-                  </div>
-                  <div className={cx('mt-0.5 truncate px-0.5 text-[10px] leading-4', name ? 'text-fg-2' : 'text-fg-3')}>{name ?? 'empty'}</div>
-                </a>
-              )
-            })}
+    <Card>
+      <div className="space-y-1.5">
+        {(['upper', 'lower'] as const).map((camera, row) => (
+          <div key={camera} className="flex items-center gap-2">
+            <div className="w-10 shrink-0 text-[11px] text-fg-3">{camera === 'upper' ? 'Upper' : 'Lower'}</div>
+            <div className="grid min-w-0 flex-1 grid-cols-[repeat(15,minmax(0,1fr))] gap-1">
+              {Array.from({ length: 15 }, (_, i) => i + 1 + row * 15).map((s) => {
+                const name = plant.get(s)
+                const on = s === slot
+                return (
+                  <a
+                    key={s}
+                    href={href('pod', { slot: s })}
+                    aria-current={on ? 'page' : undefined}
+                    title={name ? `Pod ${s} · ${name}` : `Pod ${s} · nothing planted on record`}
+                    className={cx(
+                      'flex h-9 min-w-0 flex-col items-center justify-center rounded-[6px] border px-0.5 lg:h-11',
+                      on ? 'border-transparent bg-brand text-brandink' : name ? 'border-line-2 bg-active text-fg hover:border-fg-3' : 'border-line text-fg-3 hover:border-line-2',
+                    )}
+                  >
+                    <span className="font-mono text-[11px] leading-4">{String(s).padStart(2, '0')}</span>
+                    <span className={cx('hidden w-full truncate text-center text-[10px] leading-3 lg:block', on ? 'text-brandink' : name ? 'text-fg-2' : 'text-fg-3')}>{name ?? 'empty'}</span>
+                  </a>
+                )
+              })}
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
+        ))}
+      </div>
+    </Card>
   )
 }

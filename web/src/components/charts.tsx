@@ -56,12 +56,21 @@ export function HatchSwatch() {
   )
 }
 
+// A short line in the series' colour; dashed series get a dashed swatch.
+export function LineSwatch({ color, dashed }: { color: string, dashed?: boolean }) {
+  return (
+    <svg width={14} height={4} aria-hidden className="shrink-0">
+      <line x1={1} x2={13} y1={2} y2={2} stroke={color} strokeWidth={2} strokeLinecap="round" strokeDasharray={dashed ? '3 3' : undefined} />
+    </svg>
+  )
+}
+
 export function Legend({ items, gaps, children }: { items: { label: string, color: string, dash?: boolean }[], gaps?: boolean, children?: ReactNode }) {
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-2">
       {items.map(i => (
         <span key={i.label} className="inline-flex items-center gap-1.5">
-          <span className="h-0.5 w-3 rounded" style={i.dash ? { borderTop: `2px dashed ${i.color}` } : { background: i.color }} />
+          {i.dash ? <LineSwatch color={i.color} dashed /> : <span className="h-0.5 w-3 rounded" style={{ background: i.color }} />}
           {i.label}
         </span>
       ))}
@@ -84,7 +93,7 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 // `band`: shade each point's lo–hi range behind the line (e.g. a bucket's min–max around its mean).
 export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
 
-export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true }: {
+export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true, breakAfter, padLeft = 48, padRight = 12, domain, cursor, xTicks }: {
   series: Series[]
   gaps?: Gap[]
   height?: number
@@ -100,15 +109,25 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
   extra?: (x: number) => ReactNode
   // False when the page shows one legend for a set of small multiples.
   legend?: boolean
+  // Break a line wherever two points are further apart than this (ms), instead of the median-step guess.
+  breakAfter?: number
+  // Inside a Crosshair block: the block's label column, time span and cursor; the chart then has no hover of its own.
+  padLeft?: number
+  padRight?: number
+  domain?: [number, number]
+  cursor?: number | null
+  // Where to put the x labels for a plot this wide (e.g. midnights), instead of round numbers of milliseconds.
+  xTicks?: (plot: number) => number[]
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
-  const [hover, setHover] = useState<number | null>(null)
+  const [own, setHover] = useState<number | null>(null)
+  const shared = cursor !== undefined
   const hatch = usePatternId()
-  const pad = { l: 48, r: 12, t: 8, b: 22 }
+  const pad = { l: padLeft, r: padRight, t: 8, b: 22 }
   const xs = series.flatMap(s => s.points.map(p => p.x))
   const ys = series.flatMap(s => s.points.flatMap(p => p.y === null ? [] : s.band ? [p.y, p.lo ?? p.y, p.hi ?? p.y] : [p.y]))
-  const x0 = Math.min(...xs)
-  const x1 = Math.max(...xs, xMax ?? -Infinity)
+  const x0 = domain?.[0] ?? Math.min(...xs)
+  const x1 = domain?.[1] ?? Math.max(...xs, xMax ?? -Infinity)
   const lo = yMin ?? Math.min(...ys)
   const hi = yMax ?? Math.max(...ys)
   const y0 = lo === hi ? lo - 1 : lo
@@ -130,7 +149,7 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
         pen = false
         continue
       }
-      if (limit && p.x - prev > limit) pen = false
+      if ((breakAfter ?? limit) && p.x - prev > (breakAfter ?? limit)) pen = false
       if (!pen) out.push([])
       out[out.length - 1].push(p)
       pen = true
@@ -150,7 +169,8 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
     for (const v of allX) if (Math.abs(v - x) < Math.abs(best - x)) best = v
     return best
   }
-  const xt = ticks(x0, x1, Math.max(2, Math.floor(width / 140)))
+  const xt = xTicks ? xTicks(width - pad.l - pad.r) : ticks(x0, x1, Math.max(2, Math.floor(width / 140)))
+  const hover = (shared ? cursor : own) ?? null
 
   return (
     <div ref={ref} className="relative">
@@ -159,9 +179,9 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
         width={width}
         height={height}
         className={onPick ? 'cursor-pointer' : undefined}
-        onMouseMove={e => setHover(nearest(e.nativeEvent.offsetX))}
+        onMouseMove={e => !shared && setHover(nearest(e.nativeEvent.offsetX))}
         onMouseLeave={() => setHover(null)}
-        onClick={() => hover !== null && onPick?.(hover)}
+        onClick={() => !shared && hover !== null && onPick?.(hover)}
         role="img"
       >
         <Hatch id={hatch} />
@@ -192,7 +212,7 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
         ))}
         {hover !== null && (
           <g>
-            <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--t3)" strokeDasharray="2 3" />
+            {!shared && <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--t3)" strokeDasharray="2 3" />}
             {series.map((s) => {
               const p = s.points.find(q => q.x === hover)
               return p && p.y !== null ? <circle key={s.label} cx={sx(hover)} cy={sy(p.y)} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null
@@ -200,7 +220,7 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
           </g>
         )}
       </svg>
-      {hover !== null && (
+      {!shared && hover !== null && (
         <Tooltip x={sx(hover)} y={pad.t} width={width}>
           <div className="mb-1 text-fg-2">{formatX(hover)}</div>
           {series.map((s) => {
@@ -209,7 +229,7 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
               <div key={s.label}>
                 <div className="flex items-center justify-between gap-3">
                   <span className="inline-flex items-center gap-1.5 text-fg-2">
-                    <span className="h-0.5 w-2.5" style={{ background: s.color }} />
+                    <LineSwatch color={s.color} dashed={s.dash} />
                     {s.label}
                   </span>
                   <span className="tabular text-fg">{p && p.y !== null ? formatY(p.y) : '–'}</span>
