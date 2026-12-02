@@ -4,12 +4,13 @@ import { useState, type ReactNode } from 'react'
 import { api, CLASSES, paths, type ModelRow, type Report, type Run, type RunData, type Scores, type TrainerForm } from '../api'
 import { Confusion, LineChart } from '../components/charts'
 import { JobLog } from '../components/JobLog'
+import { TimelapseView } from '../components/Timelapse'
 import { Button, Card, cx, Empty, ErrorBox, Loading, PageHeader, Segmented, StateChip, StatusTag, Tag } from '../components/ui'
 import { duration, num, pct, when } from '../lib/format'
 import { go, href } from '../lib/router'
 import { EvalView } from './Evaluate'
 
-const KINDS = { train: 'Training', evaluate: 'Evaluate', sync: 'Sync' } as Record<string, string>
+const KINDS = { train: 'Training', evaluate: 'Evaluate', sync: 'Sync', timelapse: 'Timelapse' } as Record<string, string>
 const STATUSES = ['running', 'done', 'failed', 'cancelled', 'interrupted'] as const
 
 const secs = (s: number) => duration(new Date(0).toISOString(), new Date(s * 1000).toISOString())
@@ -43,7 +44,7 @@ export function JobsPage({ params }: { params: URLSearchParams }) {
   const shown = byKind.filter(j => status === 'all' || j.status === status)
   return (
     <>
-      <PageHeader title="Runs" sub="Every sync, training run and evaluation, newest first. Each keeps its log and output in Research's data folder." />
+      <PageHeader title="Runs" sub="Every sync, training run, evaluation and timelapse, newest first. Each keeps its log and output in Research's data folder." />
       {jobs.isLoading && <Loading what="Reading runs" />}
       <ErrorBox error={jobs.error} onRetry={() => void jobs.refetch()} />
       {jobs.data?.length === 0 && <Empty>Nothing has run yet. <a className="text-link" href={href('train')}>Train a model</a> or <a className="text-link" href={href('sync')}>sync</a>.</Empty>}
@@ -92,11 +93,11 @@ export function JobsPage({ params }: { params: URLSearchParams }) {
                         {running && (
                           <div className="mt-1 flex max-w-md items-center gap-2 text-xs text-fg-2">
                             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-active">
-                              {p
-                                ? <div className="h-1.5 rounded-full bg-brand" style={{ width: `${(p.epoch / p.of) * 100}%` }} />
+                              {p || j.frames
+                                ? <div className="h-1.5 rounded-full bg-brand" style={{ width: `${(p ? p.epoch / p.of : j.frames!.done / j.frames!.of) * 100}%` }} />
                                 : <div className="h-1.5 w-1/3 animate-pulse rounded-full bg-brand" />}
                             </div>
-                            <span className="tabular whitespace-nowrap">{p ? `epoch ${p.epoch} of ${p.of} · loss ${p.loss.toFixed(2)} · ~${secs(p.left)} left` : 'starting'}</span>
+                            <span className="tabular whitespace-nowrap">{p ? `epoch ${p.epoch} of ${p.of} · loss ${p.loss.toFixed(2)} · ~${secs(p.left)} left` : j.frames ? `frame ${j.frames.done} of ${j.frames.of}` : 'starting'}</span>
                           </div>
                         )}
                         {err && <div className="mt-0.5 max-w-xl truncate font-mono text-xs text-danger" title={err}>{err}</div>}
@@ -240,6 +241,7 @@ function JobDetail({ id }: { id: string }) {
       )}
 
       {j.kind === 'evaluate' && done && <EvalView jobId={id} />}
+      {j.kind === 'timelapse' && done && <TimelapseView jobId={id} />}
 
       <div className={cx('grid gap-4', train && done && loss && 'xl:grid-cols-2')}>
         {train && done && loss}

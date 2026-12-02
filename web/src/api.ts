@@ -91,7 +91,7 @@ export type Trainer = { id: string, title: string, description: string, params: 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'queued'
 export type Job = {
   id: string
-  kind: 'sync' | 'train' | 'evaluate'
+  kind: 'sync' | 'train' | 'evaluate' | 'timelapse'
   title: string
   params: Record<string, unknown>
   status: JobStatus
@@ -99,6 +99,27 @@ export type Job = {
   finishedAt: string | null
   exitCode: number | null
   epochs?: { epoch: number, of: number, loss: number, seconds: number }[]
+  // A timelapse run: frames rendered so far, from its log; null while it picks stills.
+  frames?: { done: number, of: number } | null
+}
+
+// Timelapse videos (research/timelapse.py): what a run made, from its timelapse.json.
+export type TimelapseScope = 'pod' | 'upper' | 'lower' | 'both'
+export type TimelapseDoc = {
+  frames: number
+  // What `stills` counts: capture rounds when both cameras are stacked.
+  stills: number
+  of?: 'stills' | 'rounds'
+  skipped: Record<string, number>
+  fps: number
+  seconds: number
+  size: [number, number]
+  sample: 'all' | 'hour' | 'day'
+  normalise: 'off' | 'exposure' | 'colour'
+  files: { mp4?: number, gif?: number }
+  first: string
+  last: string
+  sown: string | null
 }
 
 export type Scores = {

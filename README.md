@@ -45,6 +45,10 @@ uv run --locked python -m research         # http://127.0.0.1:8765
   inside a model's training window, and opens the crops behind any cell of a confusion matrix.
   **Upload** sends a model to the unit's registry (it writes to the unit: it asks for the ingest
   token each time and never stores it).
+- **Make timelapse** (One pod, Stills, Overview) renders one pod's crop, one camera or both cameras
+  stacked over a range of days into an MP4 and a GIF in the run's folder, from the lit stills, one an
+  hour or the brightest of each day, captioned with the date, time and day since sowing. It needs
+  ffmpeg (`brew install ffmpeg`); `python -m research.timelapse --help` makes one from the shell.
 
 ### Labelling off the unit
 

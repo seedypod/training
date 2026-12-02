@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, CLASSES, paths, type Attention, type Job, type OverviewMore, type PodStatus } from '../api'
 import { CaptureCalendar } from '../components/CaptureCalendar'
+import { TimelapseButton } from '../components/Timelapse'
 import { Card, ErrorBox, Loading, NoDataset, PageHeader, PhotosMissing, StatTile, StateChip, stateColor, Suggest, Tag } from '../components/ui'
 import { day, num, when } from '../lib/format'
 import { href } from '../lib/router'
@@ -71,7 +72,12 @@ export function OverviewPage({ exp }: { exp: string | null }) {
         <StatTile label="Sensor readings" value={num(o.counts.telemetry)} sub={`${day(o.window.from, tz)} to ${day(o.window.to, tz)}`} open={href('telemetry')} />
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
-        <Card title="Stills by hour" sub="upper and lower camera, lit or dark" className="xl:col-span-2">
+        <Card
+          title="Stills by hour"
+          sub="upper and lower camera, lit or dark"
+          className="xl:col-span-2"
+          actions={<TimelapseButton small exp={exp} scope="both" pods={o.pods} first={o.perDay[0]?.day} last={o.perDay.at(-1)?.day} />}
+        >
           <CaptureCalendar hours={o.hours} />
         </Card>
         <Card title="Human labels by class" actions={<a className="text-xs text-link" href={href('labels')}>Browse →</a>}>

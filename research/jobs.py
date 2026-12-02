@@ -23,6 +23,7 @@ from . import config
 
 ACTIVE = ("queued", "running")
 EPOCH = re.compile(r"^epoch (\d+)/(\d+): loss ([0-9.]+) \((\d+) s\)", re.M)
+FRAME = re.compile(r"^frame (\d+)/(\d+)$", re.M)
 DATA = re.compile(r"^crops labelled: (\{.*?\}); abstained/skipped: (\{.*?\}); synthetic classes: (\[.*?\])$", re.M)
 
 _procs: dict[str, subprocess.Popen] = {}
@@ -74,6 +75,9 @@ def get(job_id: str) -> dict:
         log = log_text(job_id)
         job["epochs"] = [{"epoch": int(e), "of": int(n), "loss": float(loss), "seconds": int(s)} for e, n, loss, s in EPOCH.findall(log)]
         job["data"] = _data(log)
+    if job["kind"] == "timelapse":
+        done = FRAME.findall(log_text(job_id))
+        job["frames"] = {"done": int(done[-1][0]), "of": int(done[-1][1])} if done else None
     # The runs list shows why a run failed without opening its log: a traceback's last line names the error.
     if job["status"] == "failed":
         job["error"] = _last_line(job_id)
