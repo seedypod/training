@@ -114,6 +114,24 @@ class Export:
         with Image.open(path) as im:
             return np.asarray(im.convert("RGB"))
 
+    def add_labels(self, rows: list[dict]) -> int:
+        """Labels kept off the unit, e.g. ones reviewed in Research: `{captureId, slot, label}` rows.
+
+        A label from the unit wins where both exist; rows for stills outside the export are skipped. They crop on the
+        export's box for the pod. Returns how many were added."""
+        have = {(r["captureId"], r["slot"]) for r in self.labels}
+        caps = {c["id"]: c for c in self.captures}
+        added = 0
+        for r in rows:
+            cap = caps.get(r["captureId"])
+            if cap is None or (r["captureId"], r["slot"]) in have:
+                continue
+            self.labels.append({"captureId": cap["id"], "ts": cap["ts"], "camera": cap["camera"], "slot": r["slot"],
+                                "label": r["label"], "source": r.get("source") or "off-unit", "region": None, "box": None})
+            have.add((r["captureId"], r["slot"]))
+            added += 1
+        return added
+
     def label_rect(self, row: dict, width: int, height: int) -> Rect:
         """A label row's crop: its pixel `region`, else its `box`, else the camera's box for the slot."""
         if row.get("region"):

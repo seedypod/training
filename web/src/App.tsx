@@ -9,6 +9,7 @@ import { LabelsPage } from './pages/Labels'
 import { ModelsPage } from './pages/Models'
 import { OverviewPage } from './pages/Overview'
 import { PodPage } from './pages/Pod'
+import { ReviewPage } from './pages/Review'
 import { SyncPage } from './pages/Sync'
 import { TelemetryPage } from './pages/Telemetry'
 import { TimelinePage } from './pages/Timeline'
@@ -24,6 +25,7 @@ const NAV: { group: string, items: { page: string, label: string }[] }[] = [
   ] },
   { group: 'Models', items: [
     { page: 'timeline', label: 'Timeline' },
+    { page: 'review', label: 'Review labels' },
     { page: 'train', label: 'Train' },
     { page: 'models', label: 'Models' },
     { page: 'jobs', label: 'Runs' },
@@ -73,6 +75,8 @@ export function App() {
     case 'labels': body = <LabelsPage exp={exp} />
       break
     case 'telemetry': body = <TelemetryPage exp={exp} />
+      break
+    case 'review': body = <ReviewPage exp={exp} />
       break
     case 'timeline': body = <TimelinePage exp={exp} />
       break

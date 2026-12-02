@@ -149,6 +149,8 @@ export type EvalRow = {
   slot: number
   human: string | null
   source: string | null
+  // A label reviewed in Research, when one exists (seeded already shown as empty).
+  verified?: string | null
   weak: string | null
   reason: string
   cover: number | null

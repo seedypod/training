@@ -46,6 +46,23 @@ uv run --locked python -m research         # http://127.0.0.1:8765
   **Upload** sends a model to the unit's registry (it writes to the unit: it asks for the ingest
   token each time and never stores it).
 
+### Labelling off the unit
+
+A good classifier needs thousands of labels; the unit's Teach screen gives tens a day. Research lets any
+labeller propose labels in bulk and you verify them:
+
+```sh
+uv run --locked python -m research.sheets --export <export> --out data/sheets/batch-1   # numbered grids + INSTRUCTIONS.md
+# a vision model (e.g. Claude Haiku from Claude Code) or a person writes data/sheets/batch-1/answers.jsonl
+uv run --locked python -m research.labels import --labeller claude-haiku-5-5 --sheets data/sheets/batch-1 data/sheets/batch-1/answers.jsonl
+```
+
+`--gold` makes sheets of only the crops the unit already has human labels for, to measure a labeller before
+trusting it; `--every` (hours, default 3) thins near-identical hourly stills; `--skip <labeller>` leaves out what
+it already did. **Review labels** shows the proposals by pod and time: select tiles, then A accepts, 1–6 sets a
+label, X marks a crop nobody can tell. Decisions go to `data/labels/` (append-only), and verified labels train
+like the unit's own (`--labels-file`); the unit's label wins where both exist. Only models go back to the unit.
+
 It has no login, so it listens on 127.0.0.1 only. `RESEARCH_DATA` moves its data folder. For work
 on the web app, run `pnpm dev` in `web/` (port 5173, proxying the API on 8765) next to
 `python -m research --reload`. To add a trainer, give its script an argparse `parser()` and list it

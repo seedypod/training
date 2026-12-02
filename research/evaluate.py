@@ -13,12 +13,12 @@ from pathlib import Path
 
 import numpy as np
 
-from seedypod_training.dataset import PodCrop, iter_crops
+from seedypod_training.dataset import LABEL_CLASS, PodCrop, iter_crops
 from seedypod_training.evaluate import rule_class
 from seedypod_training.model import logits_hwc
 from seedypod_training.weak_labels import DARK, cover_of, weak_label
 
-from . import models, store
+from . import labels, models, store
 
 BATCH = 512
 
@@ -30,6 +30,7 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
     rows: list[dict] = []
     batch: list[tuple[dict, PodCrop]] = []
     stills, dark, t0 = set(), 0, time.time()
+    kept = {(r["captureId"], r["slot"]): r["label"] for r in labels.verified()}
 
     def score() -> None:
         for mid, (model, inp, _) in loaded.items():
@@ -52,6 +53,7 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
         cover = cover_of(crop)
         row = {"id": crop.capture_id, "ts": crop.ts, "camera": crop.camera, "slot": crop.slot,
                "human": crop.label, "source": human.get("source") if human else None,
+               "verified": LABEL_CLASS.get(kept.get((crop.capture_id, crop.slot)), kept.get((crop.capture_id, crop.slot))),
                "weak": None if w.reason == "human" else w.label, "reason": w.reason,
                "cover": cover, "rules": rule_class(cover),
                "device": {a: d["state"] for a, d in data.device.get((crop.capture_id, crop.slot), {}).items()},

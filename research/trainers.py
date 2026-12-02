@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from seedypod_training import train
 
-from . import config
+from . import config, labels
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,7 @@ class Trainer:
     script: str
     parser: Callable[[], argparse.ArgumentParser]
     # Options Research fills in itself: the data, and where the run writes.
-    managed: frozenset[str] = frozenset({"export", "pod", "days", "images", "regions", "out"})
+    managed: frozenset[str] = frozenset({"export", "pod", "days", "images", "regions", "out", "labels_file"})
 
 
 TRAINERS = {
@@ -55,6 +55,9 @@ def describe() -> list[dict]:
 def argv(trainer: Trainer, export_name: str, values: dict) -> list[str]:
     """The script's command line for a run writing into the job's folder (`{out}`)."""
     out = [trainer.script, "--export", str(config.EXPORTS / export_name), "--images", str(config.images_dir()), "--out", "{out}"]
+    # Labels reviewed in Research train like the unit's own.
+    if labels.verified_path():
+        out += ["--labels-file", str(labels.verified_path())]
     for p in params(trainer):
         v = values.get(p["name"], p["default"])
         if p["kind"] == "bool":

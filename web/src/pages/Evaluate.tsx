@@ -7,7 +7,7 @@ import { pct, when } from '../lib/format'
 import { href } from '../lib/router'
 import { argmax, scores } from '../lib/scores'
 
-type Truth = 'human' | 'weak'
+type Truth = 'human' | 'verified' | 'both' | 'weak'
 
 // Who reads a crop: each local model, each pod-state analyser on the unit, and the rules' leaf cover.
 function predictors(doc: EvalDoc): { key: string, label: string, read: (r: EvalRow) => string | null }[] {
@@ -35,13 +35,13 @@ export function EvalView({ jobId }: { jobId: string }) {
   const chosen = preds.find(p => p.key === pick) ?? preds[0]
   // A model scored on stills it trained on flatters itself: optionally keep only stills after its training window.
   const cutoff = chosen?.key.startsWith('model:') ? doc?.models[chosen.key.slice(6)]?.window?.[1] ?? null : null
+  const truthOf = (r: EvalRow) => (truth === 'human' ? r.human : truth === 'verified' ? r.verified ?? null : truth === 'both' ? r.human ?? r.verified ?? null : r.weak)
   const rows = useMemo(() => (doc?.rows ?? []).filter(r =>
-    (truth === 'human' ? r.human : r.weak)
+    truthOf(r)
     && (camera === 'all' || r.camera === camera)
     && (!afterTraining || !cutoff || r.ts > cutoff),
   ), [doc, truth, camera, afterTraining, cutoff])
-  const truthOf = (r: EvalRow) => (truth === 'human' ? r.human! : r.weak!)
-  const table = useMemo(() => preds.map(p => ({ p, s: scores(rows.map(truthOf), rows.map(p.read)) })), [preds, rows, truth])
+  const table = useMemo(() => preds.map(p => ({ p, s: scores(rows.map(r => truthOf(r)!), rows.map(p.read)) })), [preds, rows, truth])
   const current = table.find(t => t.p.key === chosen?.key)
   const examples = useMemo(() => (cell && chosen ? rows.filter(r => truthOf(r) === cell[0] && chosen.read(r) === cell[1]).slice(-60).reverse() : []), [cell, chosen, rows])
 
@@ -55,7 +55,7 @@ export function EvalView({ jobId }: { jobId: string }) {
         title={`Compared on ${rows.length} crops`}
         actions={(
           <>
-            <Segmented value={truth} onChange={(v) => { setTruth(v); setCell(null) }} options={[{ value: 'human', label: 'vs human labels' }, { value: 'weak', label: 'vs weak labels' }]} />
+            <Segmented value={truth} onChange={(v) => { setTruth(v); setCell(null) }} options={[{ value: 'human', label: 'vs the unit\'s labels' }, { value: 'verified', label: 'vs verified here' }, { value: 'both', label: 'vs both' }, { value: 'weak', label: 'vs weak labels' }]} />
             <Segmented value={camera} onChange={setCamera} options={[{ value: 'all', label: 'Both cameras' }, { value: 'upper', label: 'Upper' }, { value: 'lower', label: 'Lower' }]} />
           </>
         )}

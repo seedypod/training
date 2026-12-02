@@ -30,9 +30,9 @@ export function TimelinePage({ exp }: { exp: string | null }) {
           ts: cam.ts.map(Date.parse),
           ids: cam.ids,
           cells: rows[key],
-          marks: key === 'label' ? undefined : rows.label,
+          marks: key === 'label' || key === 'verified' ? undefined : rows.label,
           gaps: gapsOf(tl.data, slot),
-          sparse: key === 'label',
+          sparse: key === 'label' || key === 'verified',
         }
       })
   }, [tl.data, key, which, o.data])
