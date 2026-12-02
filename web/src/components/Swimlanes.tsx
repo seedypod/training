@@ -14,7 +14,8 @@ const LABEL_W = 150
 const LANE_H = 18
 const GAP = 6
 
-const bin = (conf: number | null) => (conf === null ? 1 : conf >= 0.8 ? 1 : conf >= 0.5 ? 0.7 : 0.45)
+// Opacity by confidence (doc §2): ≥ .8 full, ≥ .65 .72, ≥ .5 .48, else .3.
+const bin = (conf: number | null) => (conf === null || conf >= 0.8 ? 1 : conf >= 0.65 ? 0.72 : conf >= 0.5 ? 0.48 : 0.3)
 
 function nearest(ts: number[], t: number): number {
   let lo = 0
@@ -31,7 +32,7 @@ export function StateLegend({ sparse = true }: { sparse?: boolean }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-2">
       {CLASSES.map(c => <StateChip key={c} state={c} />)}
-      <span className="text-fg-3">paler = less sure · empty = lights off</span>
+      <span className="text-fg-3">paler = less sure · blank = night or no still</span>
       <HatchSwatch />
       {sparse && (
         <span className="inline-flex items-center gap-1 text-fg-3">
@@ -122,9 +123,9 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
         onClick={pick}
       >
         <Hatch id={hatch} />
-        {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - 22} stroke="var(--grid)" />)}
+        {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - 22} stroke="var(--line)" />)}
         {days.filter((_, i) => i % every === 0).map(t => (
-          <text key={t} x={sx(t)} y={height - 6} fontSize={10} textAnchor="middle" fill="var(--text-3)">
+          <text key={t} x={sx(t)} y={height - 6} fontSize={10} textAnchor="middle" fill="var(--t3)">
             {new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
           </text>
         ))}
@@ -132,11 +133,11 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
           const y = li * (LANE_H + GAP)
           return (
             <g key={lane.key}>
-              <text x={0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--text-1)' : 'var(--text-2)'}>
+              <text x={0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--t1)' : 'var(--t2)'}>
                 {lane.label}
-                {lane.sub && <tspan fill="var(--text-3)">{` ${lane.sub}`}</tspan>}
+                {lane.sub && <tspan fill="var(--t3)">{` ${lane.sub}`}</tspan>}
               </text>
-              <rect x={LABEL_W} y={y} width={plot} height={LANE_H} rx={3} fill="var(--surface-active)" opacity={0.5} />
+              <rect x={LABEL_W} y={y} width={plot} height={LANE_H} rx={3} fill="var(--active)" opacity={0.5} />
               {(lane.gaps ?? []).map(g => (
                 <rect key={g[0]} x={sx(g[0])} y={y} width={Math.max(2, sx(g[1]) - sx(g[0]))} height={LANE_H} fill={`url(#${hatch})`} />
               ))}
@@ -148,16 +149,16 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
                   key={lane.ids[i]}
                   cx={sx(lane.ts[i])}
                   cy={y + LANE_H / 2}
-                  r={lane.sparse ? 5 : 3.5}
+                  r={5}
                   fill={stateColor(classes[c[0]])}
-                  stroke="var(--surface-card)"
+                  stroke="var(--card)"
                   strokeWidth={2}
                 />
               ))}
             </g>
           )
         })}
-        {hover && <line x1={sx(hover.t)} x2={sx(hover.t)} y1={0} y2={height - 22} stroke="var(--text-1)" strokeDasharray="2 3" pointerEvents="none" />}
+        {hover && <line x1={sx(hover.t)} x2={sx(hover.t)} y1={0} y2={height - 22} stroke="var(--t1)" strokeDasharray="2 3" pointerEvents="none" />}
       </svg>
       {hover && (
         <div

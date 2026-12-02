@@ -92,8 +92,8 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
           <Card title="Leaf cover, lit stills" actions={<span className="text-xs text-fg-3">Click to open that still</span>}>
             <LineChart
               series={[
-                { label: 'exg-otsu', color: 'var(--series-1)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['exg-otsu'] ?? null })) },
-                { label: 'green-threshold', color: 'var(--series-2)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['green-threshold'] ?? null })) },
+                { label: 'exg-otsu', color: 'var(--brand)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['exg-otsu'] ?? null })) },
+                { label: 'green-threshold', color: 'var(--brand2)', points: lit.map(p => ({ x: Date.parse(p.ts), y: p.cover['green-threshold'] ?? null })) },
               ]}
               yMin={0}
               gaps={gaps}

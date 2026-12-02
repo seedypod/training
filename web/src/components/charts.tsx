@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { duration } from '../lib/format'
+import { cx } from './ui'
 
 // Small SVG charts on one system: 2px lines, recessive grid, a legend for two or more series, hover on every mark.
 
@@ -35,7 +36,7 @@ export function Hatch({ id }: { id: string }) {
   return (
     <defs>
       <pattern id={id} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1={0} y1={0} x2={0} y2={6} stroke="var(--text-3)" strokeWidth={1.5} opacity={0.55} />
+        <line x1={0} y1={0} x2={0} y2={6} stroke="var(--t3)" strokeWidth={1.5} opacity={0.55} />
       </pattern>
     </defs>
   )
@@ -48,7 +49,7 @@ export function HatchSwatch() {
     <span className="inline-flex items-center gap-1.5 text-fg-3">
       <svg width={14} height={10} aria-hidden>
         <Hatch id="swatch-hatch" />
-        <rect width={14} height={10} rx={2} fill="url(#swatch-hatch)" stroke="var(--border-2)" />
+        <rect width={14} height={10} rx={2} fill="url(#swatch-hatch)" stroke="var(--line2)" />
       </svg>
       no stills
     </span>
@@ -154,12 +155,12 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         ))}
         {ticks(y0, y1).map(t => (
           <g key={t}>
-            <line x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--grid)" />
-            <text x={pad.l - 6} y={sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--text-3)" className="tabular">{formatY(t)}</text>
+            <line x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--line)" />
+            <text x={pad.l - 6} y={sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)" className="tabular">{formatY(t)}</text>
           </g>
         ))}
         {xt.map(t => (
-          <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--text-3)">{formatX(t)}</text>
+          <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{formatX(t)}</text>
         ))}
         {/* The first series draws last, so it stays on top where lines overlap. */}
         {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
@@ -167,10 +168,10 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         ))}
         {hover !== null && (
           <g>
-            <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--text-3)" strokeDasharray="2 3" />
+            <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--t3)" strokeDasharray="2 3" />
             {series.map((s) => {
               const p = s.points.find(q => q.x === hover)
-              return p && p.y !== null ? <circle key={s.label} cx={sx(hover)} cy={sy(p.y)} r={4} fill={s.color} stroke="var(--surface-card)" strokeWidth={2} /> : null
+              return p && p.y !== null ? <circle key={s.label} cx={sx(hover)} cy={sy(p.y)} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null
             })}
           </g>
         )}
@@ -218,8 +219,8 @@ export function StackedBars({ data, keys, height = 180 }: {
         <Hatch id={hatch} />
         {ticks(0, max).map(t => (
           <g key={t}>
-            <line x1={pad.l} x2={width - pad.r} y1={height - pad.b - sy(t)} y2={height - pad.b - sy(t)} stroke="var(--grid)" />
-            <text x={pad.l - 6} y={height - pad.b - sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--text-3)">{t}</text>
+            <line x1={pad.l} x2={width - pad.r} y1={height - pad.b - sy(t)} y2={height - pad.b - sy(t)} stroke="var(--line)" />
+            <text x={pad.l - 6} y={height - pad.b - sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)">{t}</text>
           </g>
         ))}
         {data.map((d, i) => {
@@ -250,7 +251,7 @@ export function StackedBars({ data, keys, height = 180 }: {
                   />
                 )
               })}
-              {i % every === 0 && <text x={x + bw / 2} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--text-3)">{d.label}</text>}
+              {i % every === 0 && <text x={x + bw / 2} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{d.label}</text>}
             </g>
           )
         })}
@@ -271,12 +272,15 @@ export function StackedBars({ data, keys, height = 180 }: {
   )
 }
 
-// Confusion matrix: one sequential hue by share of the row (what each true class was called), counts printed in each cell.
-export function Confusion({ matrix, classes, onPick, picked }: {
+// Confusion matrix (doc §2): rows are the truth, columns what was called. Shade is the share of the true row, in one
+// sequential hue; counts are printed, the diagonal wears an inset ring, and the picked cell a terracotta one.
+export function Confusion({ matrix, classes, onPick, picked, rowLabel = 'true', colLabel = 'called' }: {
   matrix: Record<string, Record<string, number>>
   classes: readonly string[]
   onPick?: (truth: string, predicted: string) => void
   picked?: [string, string] | null
+  rowLabel?: string
+  colLabel?: string
 }) {
   const rows = classes.filter(t => Object.values(matrix[t] ?? {}).some(Boolean))
   return (
@@ -284,8 +288,9 @@ export function Confusion({ matrix, classes, onPick, picked }: {
       <table className="text-xs">
         <thead>
           <tr>
-            <th className="px-2 py-1 text-left font-normal text-fg-3">truth ↓ / said →</th>
-            {classes.map(c => <th key={c} className="px-2 py-1 font-normal text-fg-2">{c}</th>)}
+            <th className="px-1.5 py-1 text-left font-normal text-fg-3">{rowLabel} ↓ / {colLabel} →</th>
+            {classes.map(c => <th key={c} className="px-1 py-1 font-normal text-fg-2">{c}</th>)}
+            <th className="px-1.5 py-1 text-right font-normal text-fg-3">total</th>
           </tr>
         </thead>
         <tbody>
@@ -293,36 +298,48 @@ export function Confusion({ matrix, classes, onPick, picked }: {
             const total = Object.values(matrix[t] ?? {}).reduce((a, b) => a + b, 0)
             return (
               <tr key={t}>
-                <th className="px-2 py-1 text-left font-normal text-fg-2">{t}</th>
+                <th className="px-1.5 py-1 text-left font-normal text-fg-2">{t}</th>
                 {classes.map((p) => {
                   const v = matrix[t]?.[p] ?? 0
                   const share = total ? v / total : 0
                   const on = picked?.[0] === t && picked?.[1] === p
+                  const rings = [t === p ? 'inset 0 0 0 2px var(--t1)' : '', on ? '0 0 0 2px var(--bad)' : ''].filter(Boolean).join(', ')
                   return (
                     <td key={p} className="p-0.5">
                       <button
                         type="button"
                         disabled={!v || !onPick}
                         onClick={() => onPick?.(t, p)}
-                        title={`${t} said ${p}: ${v} of ${total} (${Math.round(share * 100)} %)`}
-                        className={`tabular h-9 w-16 rounded-[4px] text-xs ${on ? 'ring-2 ring-fg' : ''} ${v && onPick ? 'cursor-pointer' : 'cursor-default'}`}
+                        title={`${t} called ${p}: ${v} of ${total} (${Math.round(share * 100)} %)`}
+                        className={cx('tabular h-9 w-14 rounded-[5px] text-xs', v && onPick ? 'cursor-pointer hover:brightness-110' : 'cursor-default')}
                         style={{
-                          background: v ? `color-mix(in oklab, var(--seq-1) ${Math.round(12 + share * 88)}%, var(--seq-0))` : 'transparent',
-                          color: share > 0.45 ? 'white' : 'var(--text-1)',
-                          outline: t === p ? '1px dashed var(--text-3)' : undefined,
-                          outlineOffset: -1,
+                          background: `rgba(var(--heat), ${(0.06 + share * 0.94).toFixed(3)})`,
+                          color: share > 0.55 ? 'var(--brandink)' : 'var(--t1)',
+                          boxShadow: rings || undefined,
                         }}
                       >
-                        {v || ''}
+                        {v || '·'}
                       </button>
                     </td>
                   )
                 })}
+                <td className="tabular px-1.5 text-right text-fg-3">{total}</td>
               </tr>
             )
           })}
         </tbody>
       </table>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-fg-3">
+        <span className="inline-flex items-center gap-1.5">
+          share of true row 0
+          <span className="h-2 w-16 rounded-sm" style={{ background: 'linear-gradient(90deg, rgba(var(--heat), .06), rgba(var(--heat), 1))' }} />
+          100%
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-3 rounded-[3px]" style={{ boxShadow: 'inset 0 0 0 2px var(--t1)' }} />
+          diagonal = right
+        </span>
+      </div>
     </div>
   )
 }

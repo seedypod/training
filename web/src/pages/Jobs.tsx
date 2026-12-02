@@ -98,11 +98,11 @@ function JobDetail({ id }: { id: string }) {
               ? (
                   <>
                     <div className="mb-2 h-1.5 rounded-full bg-app">
-                      <div className="h-1.5 rounded-full bg-[var(--series-1)]" style={{ width: `${(epochs.at(-1)!.epoch / epochs.at(-1)!.of) * 100}%` }} />
+                      <div className="h-1.5 rounded-full bg-[var(--brand)]" style={{ width: `${(epochs.at(-1)!.epoch / epochs.at(-1)!.of) * 100}%` }} />
                     </div>
                     <LineChart
                       height={180}
-                      series={[{ label: 'Loss', color: 'var(--series-1)', points: epochs.map(e => ({ x: e.epoch, y: e.loss })) }]}
+                      series={[{ label: 'Loss', color: 'var(--brand)', points: epochs.map(e => ({ x: e.epoch, y: e.loss })) }]}
                       yMin={0}
                       formatX={x => `epoch ${x}`}
                       formatY={y => y.toFixed(3)}

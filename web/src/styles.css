@@ -1,123 +1,86 @@
 @import "tailwindcss";
 
-/* Core's warm botanical tokens (seedypod/core web/src/globals.css), so Research reads as the same product.
-   Dark by default like core; light follows the OS unless the theme toggle says otherwise. */
+/* Tokens from the seedypod Research design (implementation doc §1). Dark by default; light follows the OS unless the
+   theme control says otherwise (data-theme on <html>). Utilities keep their names: bg-app, bg-surface, text-fg-2… */
 @theme inline {
   --font-sans: 'Hanken Grotesk Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --color-app: var(--surface-app);
-  --color-surface: var(--surface-card);
-  --color-active: var(--surface-active);
-  --color-line: var(--border-1);
-  --color-line-2: var(--border-2);
-  --color-fg: var(--text-1);
-  --color-fg-2: var(--text-2);
-  --color-fg-3: var(--text-3);
-  --color-ok: var(--status-ok);
-  --color-warn: var(--status-warn);
-  --color-danger: var(--status-danger);
-  --color-link: var(--accent-link);
-  --radius-ctl: 8px;
-  --radius-card: 12px;
+  --color-app: var(--app);
+  --color-surface: var(--card);
+  --color-active: var(--active);
+  --color-line: var(--line);
+  --color-line-2: var(--line2);
+  --color-fg: var(--t1);
+  --color-fg-2: var(--t2);
+  --color-fg-3: var(--t3);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--bad);
+  --color-okbg: var(--okbg);
+  --color-warnbg: var(--warnbg);
+  --color-badbg: var(--badbg);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand2);
+  --color-brandink: var(--brandink);
+  --color-link: var(--brand);
+  --radius-ctl: 7px;
+  --radius-card: 10px;
+  --radius-tag: 4px;
 }
 
 :root {
   color-scheme: dark;
-  --surface-app: #11100c;
-  --surface-card: #17150f;
-  --surface-active: #25221a;
-  --border-1: #2a271f;
-  --border-2: #3a362d;
-  --grid: #1f1d16;
-  --text-1: #efe8da;
-  --text-2: #b8af9c;
-  --text-3: #847c6b;
-  --status-ok: oklch(0.76 0.08 140);
-  --status-warn: oklch(0.82 0.11 85);
-  --status-danger: oklch(0.7 0.13 40);
-  --accent-link: oklch(0.78 0.08 140);
-  /* Pod states: the validated categorical order (dataviz reference palette), dark steps. Always shown with their name. */
-  --state-empty: #3987e5;
-  --state-sprouted: #d95926;
-  --state-growing: #199e70;
-  --state-ready: #c98500;
-  --state-unhealthy: #d55181;
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  /* Readers (unit model, local models) on line charts: palette slots 6-8, apart from the pod-state hues. */
-  --reader-1: #008300;
-  --reader-2: #9085e9;
-  --reader-3: #e66767;
-  --seq-0: #1a1a19;
-  --seq-1: #3987e5;
+  --app: #11100c; --card: #17150f; --active: #25221a; --line: #2a271f; --line2: #3a362d;
+  --t1: #efe8da; --t2: #b8af9c; --t3: #8b8371;
+  --ok: #8fb07c; --warn: #d6b35f; --bad: #dc7a5c;
+  --okbg: rgba(143, 176, 124, 0.14); --warnbg: rgba(214, 179, 95, 0.14); --badbg: rgba(220, 122, 92, 0.14);
+  --brand: #7fb069; --brandink: #11100c; --brand2: #4f7d3f; --heat: 127, 176, 105;
+  --empty: #3987e5; --sprouted: #d95926; --growing: #199e70; --ready: #c98500; --unhealthy: #d55181;
+  --r-green: #008300; --r-violet: #9085e9; --r-red: #e66767;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --surface-app: #f5f1e8;
-  --surface-card: #fdfaf3;
-  --surface-active: #ebe5d8;
-  --border-1: #e2dbcb;
-  --border-2: #d3cab6;
-  --grid: #ece6d9;
-  --text-1: #1c1a14;
-  --text-2: #6b6455;
-  --text-3: #958c78;
-  --status-ok: oklch(0.55 0.09 140);
-  --status-warn: oklch(0.6 0.12 75);
-  --status-danger: oklch(0.57 0.14 40);
-  --accent-link: oklch(0.5 0.09 140);
-  --state-empty: #2a78d6;
-  --state-sprouted: #eb6834;
-  --state-growing: #1baf7a;
-  --state-ready: #eda100;
-  --state-unhealthy: #e87ba4;
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --reader-1: #008300;
-  --reader-2: #6250d6;
-  --reader-3: #e34948;
-  --seq-0: #f0efec;
-  --seq-1: #2a78d6;
+  --app: #f5f1e8; --card: #fdfaf3; --active: #ebe5d8; --line: #e2dbcb; --line2: #d3cab6;
+  --t1: #1c1a14; --t2: #6b6455; --t3: #776e5b;
+  --ok: #4f7a45; --warn: #93690f; --bad: #b5533a;
+  --brand: #3f7a36; --brandink: #fff; --brand2: #8fb07c; --heat: 63, 122, 54;
+  --empty: #2a78d6; --sprouted: #eb6834; --growing: #1baf7a; --ready: #eda100; --unhealthy: #e87ba4;
+  --r-violet: #6250d6; --r-red: #e34948;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --surface-app: #f5f1e8;
-    --surface-card: #fdfaf3;
-    --surface-active: #ebe5d8;
-    --border-1: #e2dbcb;
-    --border-2: #d3cab6;
-    --grid: #ece6d9;
-    --text-1: #1c1a14;
-    --text-2: #6b6455;
-    --text-3: #958c78;
-    --status-ok: oklch(0.55 0.09 140);
-    --status-warn: oklch(0.6 0.12 75);
-    --status-danger: oklch(0.57 0.14 40);
-    --accent-link: oklch(0.5 0.09 140);
-    --state-empty: #2a78d6;
-    --state-sprouted: #eb6834;
-    --state-growing: #1baf7a;
-    --state-ready: #eda100;
-    --state-unhealthy: #e87ba4;
-    --series-1: #2a78d6;
-    --series-2: #eb6834;
-    --reader-1: #008300;
-    --reader-2: #6250d6;
-    --reader-3: #e34948;
-    --seq-0: #f0efec;
-    --seq-1: #2a78d6;
+    --app: #f5f1e8; --card: #fdfaf3; --active: #ebe5d8; --line: #e2dbcb; --line2: #d3cab6;
+    --t1: #1c1a14; --t2: #6b6455; --t3: #776e5b;
+    --ok: #4f7a45; --warn: #93690f; --bad: #b5533a;
+    --brand: #3f7a36; --brandink: #fff; --brand2: #8fb07c; --heat: 63, 122, 54;
+    --empty: #2a78d6; --sprouted: #eb6834; --growing: #1baf7a; --ready: #eda100; --unhealthy: #e87ba4;
+    --r-violet: #6250d6; --r-red: #e34948;
   }
+}
+
+/* Readers in fixed roles: the unit's pod-state red, the newest local model green, older local models violet. */
+:root {
+  --reader-1: var(--r-red);
+  --reader-2: var(--r-green);
+  --reader-3: var(--r-violet);
 }
 
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background: var(--surface-app);
-  color: var(--text-1);
+  background: var(--app);
+  color: var(--t1);
   font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 .tabular { font-variant-numeric: tabular-nums; }
+.sp-overline { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--t3); }
+.hatch { background-image: repeating-linear-gradient(45deg, var(--line2) 0 1.5px, transparent 1.5px 6px); }
+@keyframes sp-pulse { 50% { opacity: 0.35; } }
+.skeleton { background: var(--active); border-radius: 6px; animation: sp-pulse 1.4s ease-in-out infinite; }

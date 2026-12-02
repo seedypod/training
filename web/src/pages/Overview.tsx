@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, CLASSES, paths, type Overview } from '../api'
 import { StackedBars } from '../components/charts'
-import { Card, Empty, ErrorBox, Loading, PageHeader, Stat, StateChip, Tag } from '../components/ui'
+import { Card, ErrorBox, Loading, NoDataset, PageHeader, Stat, StateChip, Tag } from '../components/ui'
 import { day, num, when } from '../lib/format'
 import { href } from '../lib/router'
 
-export function NoExport() {
-  return <Empty>No dataset yet. <a className="text-link" href={href('sync')}>Sync from the unit</a> to pull its photos and an export.</Empty>
-}
+// Pages keep importing NoExport; it is the shared No dataset state.
+export const NoExport = NoDataset
 
 export function OverviewPage({ exp }: { exp: string | null }) {
   const q = useQuery({ queryKey: ['overview', exp], queryFn: () => api.get<Overview>(paths.exp(exp!)), enabled: !!exp })
@@ -39,7 +38,7 @@ export function OverviewPage({ exp }: { exp: string | null }) {
         <Card title="Stills per day" className="xl:col-span-2">
           <StackedBars
             data={o.perDay.map(d => ({ label: day(`${d.day}T12:00:00`), values: { upper: d.upper ?? 0, lower: d.lower ?? 0 } }))}
-            keys={[{ key: 'upper', label: 'Upper camera', color: 'var(--series-1)' }, { key: 'lower', label: 'Lower camera', color: 'var(--series-2)' }]}
+            keys={[{ key: 'upper', label: 'Upper camera', color: 'var(--brand)' }, { key: 'lower', label: 'Lower camera', color: 'var(--brand2)' }]}
           />
         </Card>
         <Card title="Human labels" actions={<a className="text-xs text-link" href={href('labels')}>Browse →</a>}>
