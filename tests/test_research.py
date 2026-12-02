@@ -220,7 +220,7 @@ class ReviewLabels(unittest.TestCase):
                                            {"captureId": "upper-c", "slot": 6, "label": "growing", "confidence": 0.8}])
         labels.import_candidates("rev-b", [{"captureId": "upper-a", "slot": 4, "label": "empty"},
                                            {"captureId": "upper-a", "slot": 5, "label": "empty"},
-                                           {"captureId": "upper-c", "slot": 4, "label": "growing"}])
+                                           {"captureId": "upper-c", "slot": 4, "label": "growing", "note": "two true leaves"}])
         a4, a5, c4, c6 = "upper-a#4", "upper-a#5", "upper-c#4", "upper-c#6"
         p = self._page(per_page=2)
         self.assertEqual(p["views"], {"all": 4, "agree": 1, "disagree": 2, "single": 1})
@@ -237,6 +237,7 @@ class ReviewLabels(unittest.TestCase):
         last = self._page(per_page=2, start=6)
         self.assertEqual(([g["pod"] for g in last["groups"]], last["prev"], last["next"]), ([6], 4, None))
         self.assertEqual(self._page(view="disagree")["total"], 2)
+        self.assertEqual([t["other"]["note"] for g in self._page(view="disagree")["groups"] for t in g["items"]], ["two true leaves", None])
         self.assertEqual(self.client.get(f"/api/exports/{NAME}/review/pods", params={"labeller": "rev-a", "view": "agree"}).status_code, 400)
 
         t = self.client.get(f"/api/exports/{NAME}/review/trust?labeller=rev-a").json()

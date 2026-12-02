@@ -85,7 +85,7 @@ def _rows(name: str, labeller: str, against: str = "") -> tuple[store.Loaded, li
             "day": (mine or {}).get("daysSinceSowing") if mine and mine.get("daysSinceSowing") is not None
             else (date.fromisoformat(data.day(cap["ts"])) - date.fromisoformat(sown[:10])).days if sown else None,
             "proposal": c["label"], "confidence": c.get("confidence"), "note": c.get("note"),
-            "other": {"label": o["label"], "confidence": o.get("confidence")} if o else None,
+            "other": {"label": o["label"], "confidence": o.get("confidence"), "note": o.get("note")} if o else None,
             "view": "all" if not against else "single" if o is None else "agree" if o["label"] == c["label"] else "disagree",
             "podLabel": {"state": mine["label"], "at": mine["ts"], "source": mine.get("source")} if mine else None,
             # Only a label on this very crop can contradict it, compared the way training reads both.
