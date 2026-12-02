@@ -8,11 +8,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from seedypod_training.regions import camera_slots
 
-from . import config, images, jobs, labels, models, pod, review, store, timeline, trainers
+from . import config, images, jobs, labels, models, pod, review, store, timelapse, timeline, trainers
 
 WEB = config.ROOT / "web" / "dist"
 
@@ -279,6 +279,25 @@ def evaluate(body: EvalBody) -> dict:
     return jobs.start("evaluate", f"Evaluate {names} on {body.export}", args, {"export": body.export, "models": body.models})
 
 
+class TimelapseBody(BaseModel):
+    export: str
+    slot: int | None = None
+    camera: str | None = None
+    start: str | None = Field(None, alias="from")
+    end: str | None = Field(None, alias="to")
+    sample: str = "hour"
+    fps: int = 12
+    normalise: str = "off"
+    formats: list[str] = ["mp4", "gif"]
+
+
+@app.post("/api/timelapse")
+def make_timelapse(body: TimelapseBody) -> dict:
+    store.export_root(body.export)
+    p = timelapse.check(body.model_dump(by_alias=True))
+    return jobs.start("timelapse", timelapse.title(p), timelapse.argv(body.export, p), {"export": body.export, **p})
+
+
 @app.get("/api/jobs")
 def list_jobs() -> list[dict]:
     return jobs.list_jobs()
@@ -306,11 +325,16 @@ def delete_job(job_id: str) -> dict:
     return {"ok": True}
 
 
+JOB_FILES = {"report.json": "application/json", "eval.json": "application/json", "pod-state.json": "application/json",
+             "timelapse.json": "application/json", "timelapse.mp4": "video/mp4", "timelapse.gif": "image/gif"}
+
+
 @app.get("/api/jobs/{job_id}/files/{name}")
-def job_file(job_id: str, name: str) -> Response:
-    if name not in ("report.json", "eval.json", "pod-state.json"):
+def job_file(job_id: str, name: str, download: bool = False) -> Response:
+    if name not in JOB_FILES:
         raise HTTPException(404)
-    return FileResponse(jobs.file(job_id, name), media_type="application/json")
+    # A filename makes it an attachment; without one the browser shows it inline (the run page's video and GIF).
+    return FileResponse(jobs.file(job_id, name), media_type=JOB_FILES[name], filename=f"{job_id}.{name.split('.')[-1]}" if download else None)
 
 
 # Models

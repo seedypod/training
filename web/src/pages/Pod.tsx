@@ -6,6 +6,7 @@ import { LineChart, LineSwatch, type Series } from '../components/charts'
 import { Crosshair, daysSince, FilmstripTile } from '../components/pod'
 import { readerLook } from '../components/Readers'
 import { MAX_GAP, StateLegend, Swimlanes, type Lane } from '../components/Swimlanes'
+import { TimelapseButton } from '../components/Timelapse'
 import { Button, Card, cx, ErrorBox, Loading, PageHeader, StateChip, Suggest, Tag } from '../components/ui'
 import { day, pct, when } from '../lib/format'
 import { go, href } from '../lib/router'
@@ -164,6 +165,7 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
         sub={pod?.plantedAt
           ? `Sown ${day(`${pod.plantedAt.slice(0, 10)}T12:00:00Z`)} · ${pod.status ?? ''} · ${camera} camera`
           : `${camera === 'upper' ? 'Upper' : 'Lower'} camera · nothing planted on record`}
+        actions={o.data && <TimelapseButton key={slot} exp={exp} scope="pod" slot={slot} pods={o.data.pods} first={o.data.perDay[0]?.day} last={o.data.perDay.at(-1)?.day} />}
       />
       <PodPicker slot={slot} pods={o.data?.pods ?? []} />
       {q.isLoading && <Loading what="Reading this pod's stills" />}

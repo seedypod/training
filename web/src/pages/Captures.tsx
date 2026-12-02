@@ -4,6 +4,7 @@ import { api, img, paths, type CaptureRow, type Overview } from '../api'
 import { Button, Card, Check, Empty, ErrorBox, Loading, PageHeader, PhotosMissing, Segmented, Select, Tag } from '../components/ui'
 import { num, when } from '../lib/format'
 import { href, useRoute } from '../lib/router'
+import { TimelapseButton } from '../components/Timelapse'
 import { NoExport } from './Overview'
 import { StillViewer } from './StillViewer'
 
@@ -53,7 +54,22 @@ function Grid({ exp }: { exp: string }) {
   const time = (ts: string) => new Date(ts).toLocaleTimeString(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit' })
   return (
     <>
-      <PageHeader title="Stills" sub="Every photo in the export, newest first. Open one to see each pod's box, its label, the unit's readings and any local model's." />
+      <PageHeader
+        title="Stills"
+        sub="Every photo in the export, newest first. Open one to see each pod's box, its label, the unit's readings and any local model's."
+        actions={overview.data && (
+          <TimelapseButton
+            key={`${camera}-${dayPick}`}
+            exp={exp}
+            scope={camera === 'all' ? 'both' : camera}
+            pods={overview.data.pods}
+            first={overview.data.perDay[0]?.day}
+            last={overview.data.perDay.at(-1)?.day}
+            from={dayPick === 'all' ? undefined : dayPick}
+            to={dayPick === 'all' ? undefined : dayPick}
+          />
+        )}
+      />
       <Card className="mb-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Segmented

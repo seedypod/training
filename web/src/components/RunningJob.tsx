@@ -21,17 +21,28 @@ function dismissedIds(): string[] {
   }
 }
 
-const KIND = { train: 'Training', sync: 'Syncing', evaluate: 'Evaluating' } as const
+const KIND = { train: 'Training', sync: 'Syncing', evaluate: 'Evaluating', timelapse: 'Timelapse' } as const
 
 function describe(j: Job) {
   const last = j.epochs?.at(-1)
-  const progress = last ? last.epoch / last.of : null
+  const frames = j.kind === 'timelapse' ? j.frames : null
+  const progress = last ? last.epoch / last.of : frames ? frames.done / frames.of : null
   const perEpoch = last ? last.seconds / last.epoch : 0
   const left = last ? Math.round(perEpoch * (last.of - last.epoch)) : null
-  const target = j.kind === 'train' ? 'Pod state' : j.kind === 'sync' ? String(j.params.pod ?? 'the unit') : `${(j.params.models as string[] | undefined)?.length ?? 0} models`
+  const target = j.kind === 'train'
+    ? 'Pod state'
+    : j.kind === 'sync'
+      ? String(j.params.pod ?? 'the unit')
+      : j.kind === 'timelapse'
+        ? (j.params.slot ? `pod ${String(j.params.slot)}` : j.params.camera === 'both' ? 'both cameras' : `${String(j.params.camera)} camera`)
+        : `${(j.params.models as string[] | undefined)?.length ?? 0} models`
   const detail = j.kind === 'train'
     ? `${String(j.params.revision ?? 'local')}${last ? ` · epoch ${last.epoch} of ${last.of}` : ' · preparing'}`
-    : j.kind === 'sync' ? `${String(j.params.days ?? '')} days` : String(j.params.export ?? '')
+    : j.kind === 'sync'
+      ? `${String(j.params.days ?? '')} days`
+      : j.kind === 'timelapse' && j.status === 'running'
+        ? (frames ? `frame ${frames.done} of ${frames.of}` : 'picking stills')
+        : String(j.params.export ?? '')
   return { progress, left, last, target, detail }
 }
 
