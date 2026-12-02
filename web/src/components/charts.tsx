@@ -97,12 +97,16 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 // `band`: shade each point's lo–hi range behind the line (e.g. a bucket's min–max around its mean).
 export type Series = { label: string, color: string, dash?: Dash, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
 
-export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true, breakAfter, padLeft = 48, padRight = 12, domain, cursor, xTicks, axis = true }: {
+export function LineChart({ series, height = 200, yMin, yMax, yScale = 'linear', refs = [], xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true, breakAfter, padLeft = 48, padRight = 12, domain, cursor, xTicks, axis = true }: {
   series: Series[]
   gaps?: Gap[]
   height?: number
   yMin?: number
   yMax?: number
+  // 'log' needs a yMin above 0: values at or below it sit on the floor, and the ticks are the powers of ten.
+  yScale?: 'linear' | 'log'
+  // Quiet labelled horizontal lines (thresholds) behind the series.
+  refs?: { y: number, label: string }[]
   // Stretch the x axis past the data (a run's remaining epochs) and shade from `ahead.from` on, labelled.
   xMax?: number
   ahead?: { from: number, label: string }
@@ -139,7 +143,12 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
   const y0 = lo === hi ? lo - 1 : lo
   const y1 = lo === hi ? hi + 1 : hi
   const sx = (x: number) => pad.l + ((x - x0) / (x1 - x0 || 1)) * (width - pad.l - pad.r)
-  const sy = (y: number) => pad.t + (1 - (y - y0) / (y1 - y0)) * (height - pad.t - pad.b)
+  const log = yScale === 'log'
+  const f = (y: number) => (log ? Math.log10(Math.max(y, y0)) : y)
+  const sy = (y: number) => pad.t + (1 - (f(y) - f(y0)) / (f(y1) - f(y0))) * (height - pad.t - pad.b)
+  const yt = log
+    ? Array.from({ length: Math.floor(Math.log10(y1)) - Math.ceil(Math.log10(y0)) + 1 }, (_, i) => 10 ** (Math.ceil(Math.log10(y0)) + i))
+    : ticks(y0, y1)
   const allX = useMemo(() => [...new Set(xs)].sort((a, b) => a - b), [series])
   if (!xs.length) return <div className="py-6 text-sm text-fg-3">No data</div>
 
@@ -202,16 +211,23 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
             <title>{gapTitle(g)}</title>
           </rect>
         ))}
-        {ticks(y0, y1).map(t => (
+        {yt.map(t => (
           <g key={t}>
             <line x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--line)" />
             <text x={pad.l - 6} y={sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)" className="tabular">{formatY(t)}</text>
           </g>
         ))}
+        {refs.filter(r => r.y >= y0 && r.y <= y1).map(r => (
+          <g key={r.label}>
+            <line x1={pad.l} x2={width - pad.r} y1={sy(r.y)} y2={sy(r.y)} stroke="var(--t2)" strokeDasharray="4 4" opacity={0.6} />
+            <text x={pad.l + 4} y={sy(r.y) - 3} fontSize={10} fill="var(--t2)">{r.label}</text>
+          </g>
+        ))}
         {axis && xt.map(t => (
           <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{formatX(t)}</text>
         ))}
-        {bands.map((d, i) => d && <path key={`band-${series[i].label}`} d={d} fill={series[i].color} opacity={0.2} />)}
+        {/* Overlapping bands stack, so each is fainter when there are several. */}
+        {bands.map((d, i) => d && <path key={`band-${series[i].label}`} d={d} fill={series[i].color} opacity={bands.filter(Boolean).length > 1 ? 0.12 : 0.2} />)}
         {/* The first series draws last, so it stays on top where lines overlap. */}
         {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
           <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap={s.dash ? 'butt' : 'round'} strokeDasharray={dashArray(s.dash)} />

@@ -29,6 +29,7 @@ export function TimelinePage({ exp }: { exp: string | null }) {
   const [reader, setReader] = useState<string | null>(null)
   const [versus, setVersus] = useState('')
   const [which, setWhich] = useState<'planted' | 'all'>('planted')
+  const [sortBy, setSort] = useState<'slot' | 'sown' | 'disagree' | null>(null)
   const [sheet, setSheet] = useState<PodLane | null>(null)
 
   const readers = tl.data?.readers ?? []
@@ -43,9 +44,12 @@ export function TimelinePage({ exp }: { exp: string | null }) {
   const pods = new Map((o.data?.pods ?? []).map(p => [p.slot, p]))
   const planted = (o.data?.pods ?? []).filter(p => p.plant).length
 
+  // Slot unless comparing, where the pods the two readers disagree on most come first.
+  const sort = sortBy === 'disagree' && !vs ? 'slot' : sortBy ?? (vs ? 'disagree' : 'slot')
+
   const lanes = useMemo<PodLane[]>(() => {
     if (!tl.data) return []
-    return Array.from({ length: 30 }, (_, i) => i + 1)
+    const built = Array.from({ length: 30 }, (_, i) => i + 1)
       .filter(slot => which === 'all' || pods.get(slot)?.plant)
       .filter(slot => tl.data.slots[String(slot)])
       .map((slot) => {
@@ -69,7 +73,15 @@ export function TimelinePage({ exp }: { exp: string | null }) {
           ringed: rings && (key === 'label' || !SPARSE.has(key)) ? cam.ids.map((_, i) => rings.includes(i)) : undefined,
         }
       })
-  }, [tl.data, key, vs, which, o.data])
+    // Within each camera, so the dividers stay: unsown pods and pods with no shared calls last.
+    const rank = (l: PodLane) => {
+      if (sort === 'sown') return Date.parse(pods.get(l.slot)?.plantedAt ?? '') || Infinity
+      if (sort !== 'disagree' || !l.versus) return 0
+      const s = disagreement(l.cells, l.versus)
+      return s.both ? -s.diff / s.both : Infinity
+    }
+    return built.sort((x, y) => (x.camera === y.camera ? rank(x) - rank(y) || x.slot - y.slot : x.slot - y.slot))
+  }, [tl.data, key, vs, which, o.data, sort])
 
   const total = useMemo(() => lanes.reduce((acc, l) => {
     if (!l.versus) return acc
@@ -103,6 +115,19 @@ export function TimelinePage({ exp }: { exp: string | null }) {
               onChange={setWhich}
               options={[{ value: 'planted', label: 'Planted', count: planted }, { value: 'all', label: 'All', count: 30 }]}
             />
+            <span className="inline-flex items-center gap-2 text-xs text-fg-3">
+              Sort
+              <Segmented
+                label="Sort"
+                value={sort}
+                onChange={setSort}
+                options={[
+                  { value: 'slot', label: 'Slot' },
+                  { value: 'sown', label: 'Sowing date' },
+                  ...(vs ? [{ value: 'disagree' as const, label: 'Disagreement' }] : []),
+                ]}
+              />
+            </span>
           </>
         )}
       />
