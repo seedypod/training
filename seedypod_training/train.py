@@ -167,7 +167,7 @@ def evaluate(model: PodStateNet, va: list[tuple[PodCrop, str]], synthetic: list[
 
 
 def parser() -> argparse.ArgumentParser:
-    """The CLI's options; Studio builds its training form from them."""
+    """The CLI's options; Research builds its training form from them."""
     ap = argparse.ArgumentParser(description="Train core's pod-state classifier from a dataset export.")
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--export", type=Path, help="An export tar or its unpacked folder")

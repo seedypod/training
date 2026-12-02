@@ -22,7 +22,7 @@ export function TrainPage({ exp }: { exp: string | null }) {
     // A new model needs a new version and its own revision name: suggest both.
     const next = Math.max(1, ...(models.data ?? []).filter(m => m.analyzer === trainer.id).map(m => m.version)) + 1
     const today = new Date().toISOString().slice(0, 10)
-    setValues(Object.fromEntries(trainer.params.map(p => [p.name, p.name === 'version' ? next : p.name === 'revision' ? `studio-${today}` : p.default])))
+    setValues(Object.fromEntries(trainer.params.map(p => [p.name, p.name === 'version' ? next : p.name === 'revision' ? `research-${today}` : p.default])))
   }, [trainer, models.data, seeded])
   useEffect(() => setData(d => d ?? exp), [exp])
 
@@ -85,7 +85,7 @@ export function TrainPage({ exp }: { exp: string | null }) {
             <li><strong className="text-fg">Use a new version.</strong> Core keeps every analyser version's results apart; reusing one mixes two models' readings.</li>
             <li><strong className="text-fg">Give it its own revision.</strong> An uploaded model runs on the unit as <code>pod-state-&lt;revision&gt;</code>.</li>
             <li><strong className="text-fg">Read the scores for what they are.</strong> The rules agree with weak labels by construction, and synthetic scores say nothing about real seedlings. Evaluate against human labels taken after the training window.</li>
-            <li>Photos and runs stay in Studio's data folder; only aggregate numbers go in the weights file.</li>
+            <li>Photos and runs stay in Research's data folder; only aggregate numbers go in the weights file.</li>
           </ul>
         </Card>
       </div>

@@ -1,7 +1,7 @@
-"""Run models over every lit pod crop of an export and keep each crop's readings: `python -m studio.evaluate --help`.
+"""Run models over every lit pod crop of an export and keep each crop's readings: `python -m research.evaluate --help`.
 
 Writes `eval.json`: per crop its human label, weak label, rule cover, the unit's own pod-state readings and each
-model's probabilities. Studio scores and filters these in the browser, so one run serves every comparison.
+model's probabilities. Research scores and filters these in the browser, so one run serves every comparison.
 """
 
 from __future__ import annotations

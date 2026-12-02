@@ -20,16 +20,16 @@ uv sync --locked
 
 `uv.lock` pins Python 3.11, PyTorch (CPU wheels on Linux), NumPy and Pillow.
 
-## Studio
+## Research
 
-Studio is a local web app for everything that's too heavy for the unit: browse a month of stills
+Research is a local web app for everything that's too heavy for the unit: browse a month of stills
 with every pod's box, label and readings, follow one pod day by day, chart the sensors, train
 models and watch their loss, run any model on any still, and compare models with the unit's own
 analysers against human labels. It runs on your machine and keeps everything under `data/`.
 
 ```sh
 (cd web && pnpm install && pnpm build)   # once, and after pulling web changes
-uv run --locked python -m studio         # http://127.0.0.1:8765
+uv run --locked python -m research         # http://127.0.0.1:8765
 ```
 
 - **Sync & settings** copies new photos off the unit with rsync over SSH (key-only login, e.g.
@@ -46,10 +46,10 @@ uv run --locked python -m studio         # http://127.0.0.1:8765
   **Upload** sends a model to the unit's registry (it writes to the unit: it asks for the ingest
   token each time and never stores it).
 
-It has no login, so it listens on 127.0.0.1 only. `STUDIO_DATA` moves its data folder. For work
+It has no login, so it listens on 127.0.0.1 only. `RESEARCH_DATA` moves its data folder. For work
 on the web app, run `pnpm dev` in `web/` (port 5173, proxying the API on 8765) next to
-`python -m studio --reload`. To add a trainer, give its script an argparse `parser()` and list it
-in `studio/trainers.py`.
+`python -m research --reload`. To add a trainer, give its script an argparse `parser()` and list it
+in `research/trainers.py`.
 
 ## Train
 

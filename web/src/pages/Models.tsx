@@ -149,7 +149,7 @@ export function ModelsPage({ exp }: { exp: string | null }) {
   )
 }
 
-// Uploading writes to the unit, so it's always an explicit step: token typed here, never stored by Studio.
+// Uploading writes to the unit, so it's always an explicit step: token typed here, never stored by Research.
 function Upload({ model, onClose, onDone }: { model: Model, onClose: () => void, onDone: () => void }) {
   const [token, setToken] = useState('')
   const [enable, setEnable] = useState(false)

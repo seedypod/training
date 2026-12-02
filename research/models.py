@@ -1,4 +1,4 @@
-"""Weights files Studio can run: every training run's `pod-state.json`, plus files imported into `data/models/`.
+"""Weights files Research can run: every training run's `pod-state.json`, plus files imported into `data/models/`.
 
 A model's id is the first 12 hex digits of its SHA-256, as on the unit (`GET /api/models`), so the same file
 has the same id in both places.

@@ -1,4 +1,4 @@
-"""Everything Studio can train. A trainer is a CLI script with an argparse parser; the form is built from its options.
+"""Everything Research can train. A trainer is a CLI script with an argparse parser; the form is built from its options.
 
 To add one: write its script and parser beside `seedypod_training/train.py`, then list it in `TRAINERS`.
 """
@@ -21,7 +21,7 @@ class Trainer:
     description: str
     script: str
     parser: Callable[[], argparse.ArgumentParser]
-    # Options Studio fills in itself: the data, and where the run writes.
+    # Options Research fills in itself: the data, and where the run writes.
     managed: frozenset[str] = frozenset({"export", "pod", "days", "images", "regions", "out"})
 
 

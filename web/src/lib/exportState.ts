@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, type ExportSummary } from '../api'
 
-const KEY = 'studio.export'
+const KEY = 'research.export'
 
 function read(): string | null {
   try {

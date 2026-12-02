@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Core's warm botanical tokens (seedypod/core web/src/globals.css), so Studio reads as the same product.
+/* Core's warm botanical tokens (seedypod/core web/src/globals.css), so Research reads as the same product.
    Dark by default like core; light follows the OS unless the theme toggle says otherwise. */
 @theme inline {
   --font-sans: 'Hanken Grotesk Variable', system-ui, sans-serif;

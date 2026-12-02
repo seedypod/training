@@ -1,4 +1,4 @@
-// Studio's HTTP API (studio/server.py). Types mirror what each route returns.
+// Research's HTTP API (research/server.py). Types mirror what each route returns.
 
 export const CLASSES = ['empty', 'sprouted', 'growing', 'ready', 'unhealthy'] as const
 export type State = (typeof CLASSES)[number]

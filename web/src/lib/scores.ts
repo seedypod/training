@@ -1,6 +1,6 @@
 import { CLASSES, type Scores } from '../api'
 
-// The same arithmetic as seedypod_training/evaluate.py `scores`, so Studio's numbers match report.json.
+// The same arithmetic as seedypod_training/evaluate.py `scores`, so Research's numbers match report.json.
 export function scores(truth: string[], predicted: (string | null)[]): Scores {
   const pairs = truth.map((t, i) => [t, predicted[i]] as const).filter((p): p is readonly [string, string] => p[1] !== null)
   const confusion: Record<string, Record<string, number>> = {}

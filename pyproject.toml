@@ -1,7 +1,7 @@
 [project]
 name = "seedypod-training"
 version = "0.1.0"
-description = "Off-device training for seedypod's on-device pod-state classifier, and Studio, its local web app"
+description = "Off-device training for seedypod's on-device pod-state classifier, and Research, its local web app"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11,<3.12"
 dependencies = [

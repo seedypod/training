@@ -1,4 +1,4 @@
-"""Studio's HTTP API, and the built web app (`web/dist`) at `/`."""
+"""Research's HTTP API, and the built web app (`web/dist`) at `/`."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ async def lifespan(_: FastAPI):
     images.flush()
 
 
-app = FastAPI(title="seedypod Studio", lifespan=lifespan)
+app = FastAPI(title="seedypod Research", lifespan=lifespan)
 
 
 @app.exception_handler(KeyError)
@@ -148,7 +148,7 @@ class SyncBody(BaseModel):
 def sync(body: SyncBody) -> dict:
     s = config.settings()
     days = body.days or s["days"]
-    args = ["-m", "studio.sync", "--pod", s["pod"], "--days", str(days), "--exports", str(config.EXPORTS),
+    args = ["-m", "research.sync", "--pod", s["pod"], "--days", str(days), "--exports", str(config.EXPORTS),
             "--images", str(config.images_dir()), "--ssh", s["ssh"], "--remote", s["remoteCaptures"]]
     return jobs.start("sync", f"Sync {days} days from {s['pod']}", args, {"days": days, "pod": s["pod"]}, single=True)
 
@@ -184,7 +184,7 @@ def evaluate(body: EvalBody) -> dict:
     for m in body.models:
         models.path_of(m)
     names = ", ".join(next((x["revision"] for x in models.list_models() if x["id"] == m), m) for m in body.models) or "rules only"
-    args = ["-m", "studio.evaluate", "--export", body.export, "--models", ",".join(body.models), "--out", "{out}"]
+    args = ["-m", "research.evaluate", "--export", body.export, "--models", ",".join(body.models), "--out", "{out}"]
     return jobs.start("evaluate", f"Evaluate {names} on {body.export}", args, {"export": body.export, "models": body.models})
 
 

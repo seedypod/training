@@ -1,4 +1,4 @@
-"""Where Studio keeps things, and its few settings (`data/studio.json`)."""
+"""Where Research keeps things, and its few settings (`data/research.json`)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = Path(os.environ.get("STUDIO_DATA", ROOT / "data")).resolve()
+DATA = Path(os.environ.get("RESEARCH_DATA", ROOT / "data")).resolve()
 EXPORTS = DATA / "exports"
 JOBS = DATA / "jobs"
 MODELS = DATA / "models"
 CACHE = DATA / "cache"
-SETTINGS = DATA / "studio.json"
+SETTINGS = DATA / "research.json"
 
 DEFAULTS = {
     # The unit's LAN API, for dataset exports and its model registry.

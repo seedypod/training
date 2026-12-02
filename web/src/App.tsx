@@ -34,7 +34,7 @@ type Theme = 'auto' | 'light' | 'dark'
 function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem('studio.theme') as Theme) || 'auto'
+      return (localStorage.getItem('research.theme') as Theme) || 'auto'
     }
     catch {
       return 'auto'
@@ -44,7 +44,7 @@ function useTheme(): [Theme, (t: Theme) => void] {
     if (theme === 'auto') delete document.documentElement.dataset.theme
     else document.documentElement.dataset.theme = theme
     try {
-      localStorage.setItem('studio.theme', theme)
+      localStorage.setItem('research.theme', theme)
     }
     catch { /* private window */ }
   }, [theme])
@@ -88,7 +88,7 @@ export function App() {
       <aside className={cx('border-line bg-surface md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:border-r', 'border-b md:border-b-0')}>
         <div className="flex items-center justify-between px-4 py-3 md:block md:py-5">
           <a href={href('overview')} className="block">
-            <div className="text-[15px] font-semibold tracking-tight">seedypod <span className="text-fg-2">studio</span></div>
+            <div className="text-[15px] font-semibold tracking-tight">seedypod <span className="text-fg-2">research</span></div>
             <div className="text-xs text-fg-3">off-device data & models</div>
           </a>
           <button type="button" className="rounded-ctl border border-line-2 px-2.5 py-1 text-sm md:hidden" onClick={() => setMenu(m => !m)} aria-expanded={menu}>Menu</button>
