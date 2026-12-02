@@ -129,6 +129,15 @@ class Labels(unittest.TestCase):
             self.assertTrue((Path(d) / "ref" / "reference.jpg").exists())
         self.assertEqual(labels.import_candidates("test-labeller", rows), 2)
         self.assertEqual(labels.score(NAME, "test-labeller")["crops"], 0)  # neither tile is a crop the unit labelled
+        labels.import_candidates("second", [{"captureId": rows[0]["captureId"], "slot": rows[0]["slot"], "label": "sprouted"},
+                                            {"captureId": rows[1]["captureId"], "slot": rows[1]["slot"], "label": "empty"}])
+        both = self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller&against=second&agreement=agree").json()
+        self.assertEqual([(r["proposed"], r["other"]["label"]) for r in both["rows"]], [("sprouted", "sprouted")])
+        apart = self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller&against=second&agreement=disagree").json()
+        self.assertEqual([(r["proposed"], r["other"]["label"]) for r in apart["rows"]], [("unclear", "empty")])
+        # sprouted at 0.7 and unclear with no confidence (read as 0)
+        self.assertEqual(len(sheets.recheck(NAME, "test-labeller", 0.7, set())), 1)
+        self.assertEqual(len(sheets.recheck(NAME, "test-labeller", 0.7, {"sprouted"})), 2)
         with self.assertRaises(ValueError):
             labels.import_candidates("test-labeller", [{"captureId": "upper-a", "slot": 1, "label": "huge"}])
         q = self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller").json()
@@ -144,7 +153,8 @@ class Labels(unittest.TestCase):
         self.assertEqual(self.client.post("/api/labels/reviews", json=bad).status_code, 400)
         argv = trainers.argv(trainers.TRAINERS["pod-state"], NAME, {})
         self.assertEqual(argv[argv.index("--labels-file") + 1], str(labels.verified_path()))
-        self.assertEqual(self.client.get("/api/labels/labellers").json(), [{"name": "test-labeller", "candidates": 2, "reviewed": 2}])
+        self.assertEqual(self.client.get("/api/labels/labellers").json(), [{"name": "second", "candidates": 2, "reviewed": 2},
+                                                                            {"name": "test-labeller", "candidates": 2, "reviewed": 2}])
         self.assertEqual(self.client.post("/api/labels/import?labeller=Bad Name", content=b"").status_code, 400)
 
 
