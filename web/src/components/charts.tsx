@@ -36,7 +36,7 @@ export function Hatch({ id }: { id: string }) {
   return (
     <defs>
       <pattern id={id} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <line x1={0} y1={0} x2={0} y2={6} stroke="var(--t3)" strokeWidth={1.5} opacity={0.55} />
+        <line x1={0} y1={0} x2={0} y2={6} stroke="var(--line2)" strokeWidth={1} />
       </pattern>
     </defs>
   )
@@ -56,21 +56,25 @@ export function HatchSwatch() {
   )
 }
 
+// `true` is a dashed line (5/4), 'dotted' a dotted one (2/3): how a series tells itself apart without another hue.
+export type Dash = boolean | 'dotted'
+export const dashArray = (d?: Dash) => (d === 'dotted' ? '2 3' : d ? '5 4' : undefined)
+
 // A short line in the series' colour; dashed series get a dashed swatch.
-export function LineSwatch({ color, dashed }: { color: string, dashed?: boolean }) {
+export function LineSwatch({ color, dashed }: { color: string, dashed?: Dash }) {
   return (
-    <svg width={14} height={4} aria-hidden className="shrink-0">
-      <line x1={1} x2={13} y1={2} y2={2} stroke={color} strokeWidth={2} strokeLinecap="round" strokeDasharray={dashed ? '3 3' : undefined} />
+    <svg width={16} height={4} aria-hidden className="shrink-0">
+      <line x1={1} x2={15} y1={2} y2={2} stroke={color} strokeWidth={2} strokeLinecap={dashed ? 'butt' : 'round'} strokeDasharray={dashArray(dashed)} />
     </svg>
   )
 }
 
-export function Legend({ items, gaps, children }: { items: { label: string, color: string, dash?: boolean }[], gaps?: boolean, children?: ReactNode }) {
+export function Legend({ items, gaps, children }: { items: { label: string, color: string, dash?: Dash }[], gaps?: boolean, children?: ReactNode }) {
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-2">
       {items.map(i => (
         <span key={i.label} className="inline-flex items-center gap-1.5">
-          {i.dash ? <LineSwatch color={i.color} dashed /> : <span className="h-0.5 w-3 rounded" style={{ background: i.color }} />}
+          {i.dash ? <LineSwatch color={i.color} dashed={i.dash} /> : <span className="h-0.5 w-3 rounded" style={{ background: i.color }} />}
           {i.label}
         </span>
       ))}
@@ -91,9 +95,9 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 
 // `dash`: a reference line (a diagonal, the rules) drawn dashed, never a gap.
 // `band`: shade each point's lo–hi range behind the line (e.g. a bucket's min–max around its mean).
-export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
+export type Series = { label: string, color: string, dash?: Dash, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
 
-export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true, breakAfter, padLeft = 48, padRight = 12, domain, cursor, xTicks }: {
+export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true, breakAfter, padLeft = 48, padRight = 12, domain, cursor, xTicks, axis = true }: {
   series: Series[]
   gaps?: Gap[]
   height?: number
@@ -118,12 +122,14 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
   cursor?: number | null
   // Where to put the x labels for a plot this wide (e.g. midnights), instead of round numbers of milliseconds.
   xTicks?: (plot: number) => number[]
+  // False inside a block whose last chart carries the one x axis for all of them.
+  axis?: boolean
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [own, setHover] = useState<number | null>(null)
   const shared = cursor !== undefined
   const hatch = usePatternId()
-  const pad = { l: padLeft, r: padRight, t: 8, b: 22 }
+  const pad = { l: padLeft, r: padRight, t: 8, b: axis ? 22 : 6 }
   const xs = series.flatMap(s => s.points.map(p => p.x))
   const ys = series.flatMap(s => s.points.flatMap(p => p.y === null ? [] : s.band ? [p.y, p.lo ?? p.y, p.hi ?? p.y] : [p.y]))
   const x0 = domain?.[0] ?? Math.min(...xs)
@@ -202,13 +208,13 @@ export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, forma
             <text x={pad.l - 6} y={sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)" className="tabular">{formatY(t)}</text>
           </g>
         ))}
-        {xt.map(t => (
+        {axis && xt.map(t => (
           <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{formatX(t)}</text>
         ))}
         {bands.map((d, i) => d && <path key={`band-${series[i].label}`} d={d} fill={series[i].color} opacity={0.2} />)}
         {/* The first series draws last, so it stays on top where lines overlap. */}
         {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
-          <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dash ? '5 4' : undefined} />
+          <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap={s.dash ? 'butt' : 'round'} strokeDasharray={dashArray(s.dash)} />
         ))}
         {hover !== null && (
           <g>

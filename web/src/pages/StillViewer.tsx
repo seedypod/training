@@ -179,7 +179,7 @@ export function StillViewer({ exp, cid, focus }: { exp: string, cid: string, foc
             {overlay === 'label' && <StateChip state="seeded" sm />}
             {CLASSES.map(c => <StateChip key={c} state={c} sm />)}
             <span className="text-fg-3">
-              {overlay === 'cover' ? 'colour = what leaf cover alone says · tab = exg-otsu cover · white = no cover' : 'paler tab = less sure · white = no call'}
+              {overlay === 'cover' ? 'colour = what leaf cover alone says · tab = exg-otsu cover · white = no cover' : 'outlined tab = less sure · white = no call'}
             </span>
           </div>
           {overlay === 'model' && skipped && <p className="mt-2 text-xs text-fg-2">{model?.revision} skips this still: darker than its minimum brightness.</p>}

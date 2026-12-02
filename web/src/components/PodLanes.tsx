@@ -1,11 +1,11 @@
 import { type MouseEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Gap, gapTitle, Hatch, usePatternId } from './charts'
 import { ReaderSwatch, type ReaderLook } from './Readers'
-import { bin, type Cell, MAX_GAP, nearest } from './Swimlanes'
+import { type Cell, MAX_GAP, nearest, type Run, StateHatches, sure } from './Swimlanes'
 import { StateChip, stateColor, Tag } from './ui'
 
-// Timeline's lanes: one per pod, grouped by camera, through one reader's eyes. With a second reader (`versus`) the
-// first reader's bar is full strength only where the two disagree, and a thin strip below shows the second's calls.
+// Timeline's lanes: one per pod, grouped by camera, through one reader's eyes. With a second reader (`versus`) a thin
+// strip below shows the second's calls, and a tick above marks every stretch where the two disagree.
 // On a phone it shows the last two weeks, names each pod above its lane and scrolls the lanes inside its card.
 
 export type PodLane = {
@@ -21,6 +21,8 @@ export type PodLane = {
   marks?: Cell[]
   gaps?: Gap[]
   sparse?: boolean
+  // Which human-label dots a human called `seeded`, drawn as a ring in the empty colour.
+  ringed?: boolean[]
 }
 
 const LABEL_W = 150
@@ -28,6 +30,7 @@ const RIGHT_W = 72
 const LANE_H = 18
 const A_H = 13
 const B_H = 4
+const TICK_H = 2
 const GAP = 6
 const DIVIDER_H = 26
 const NAME_H = 16
@@ -70,6 +73,7 @@ export function PodLanes({ lanes, classes, a, b, onPick, onLane, formatT }: {
   const phone = width < PHONE
   const compare = !!b && lanes.some(l => l.versus)
   const hatch = usePatternId()
+  const states = usePatternId()
   const [hover, setHover] = useState<{ t: number, lane: number, px: number, py: number } | null>(null)
 
   const all = lanes.flatMap(l => l.ts)
@@ -103,29 +107,30 @@ export function PodLanes({ lanes, classes, a, b, onPick, onLane, formatT }: {
 
   const stats = useMemo(() => lanes.map(l => (l.versus ? disagreement(l.cells, l.versus) : null)), [lanes])
 
-  type Run = { x0: number, x1: number, state: number, op: number }
-  const runsOf = (lane: PodLane, cells: Cell[], opacity: (c: NonNullable<Cell>, i: number) => number): Run[] => {
+  // `state` -1 is a disagreement tick: the runs of stills where both readers called and the calls differ.
+  const runsOf = (lane: PodLane, cells: (Cell | -1)[]): Run[] => {
     const out: Run[] = []
     cells.forEach((c, i) => {
       if (!c) return
       const start = lane.ts[i]
       const end = i + 1 < lane.ts.length ? Math.min(lane.ts[i + 1], start + MAX_GAP) : start + 3600_000
       if (end < t0) return
-      const op = opacity(c, i)
+      const state = c === -1 ? -1 : c[0]
+      const s = c === -1 || sure(c[1])
       const last = out.at(-1)
-      if (last && last.state === c[0] && last.op === op && last.x1 === start) last.x1 = end
-      else out.push({ x0: Math.max(start, t0), x1: end, state: c[0], op })
+      if (last && last.state === state && last.sure === s && last.x1 === start) last.x1 = end
+      else out.push({ x0: Math.max(start, t0), x1: end, state, sure: s })
     })
     return out
   }
   const runs = useMemo(() => lanes.map((lane) => {
-    if (lane.sparse) return { a: [], b: [] }
-    if (!compare || !lane.versus) return { a: runsOf(lane, lane.cells, c => bin(c[1])), b: [] }
+    if (lane.sparse) return { a: [], b: [], ticks: [] }
+    if (!compare || !lane.versus) return { a: runsOf(lane, lane.cells), b: [], ticks: [] }
     const vs = lane.versus
-    // Agreement fades to a quarter so the eye lands on where the readers part.
     return {
-      a: runsOf(lane, lane.cells, (c, i) => (vs[i] && vs[i]![0] !== c[0] ? 1 : 0.25)),
-      b: runsOf(lane, vs, () => 1),
+      a: runsOf(lane, lane.cells),
+      b: runsOf(lane, vs.map(c => c && [c[0], null, null])),
+      ticks: runsOf(lane, lane.cells.map((c, i) => (c && vs[i] && vs[i]![0] !== c[0] ? -1 : null))),
     }
   }), [lanes, compare, t0])
 
@@ -179,6 +184,7 @@ export function PodLanes({ lanes, classes, a, b, onPick, onLane, formatT }: {
           onClick={click}
         >
           <Hatch id={hatch} />
+          <StateHatches id={states} classes={classes} />
           {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - 22} stroke="var(--line)" />)}
           {days.filter((_, i) => i % every === 0).map(t => (
             <text key={t} x={sx(t)} y={height - 6} fontSize={10} textAnchor="middle" fill="var(--t3)">
@@ -220,21 +226,33 @@ export function PodLanes({ lanes, classes, a, b, onPick, onLane, formatT }: {
                   <rect key={g[0]} x={sx(Math.max(g[0], t0))} y={y} width={Math.max(2, sx(g[1]) - sx(Math.max(g[0], t0)))} height={LANE_H} fill={`url(#${hatch})`} />
                 ))}
                 {runs[li].a.map(r => (
-                  <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={compare ? A_H : LANE_H} fill={stateColor(classes[r.state])} opacity={r.op} />
+                  <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={compare ? A_H : LANE_H} fill={r.sure ? stateColor(classes[r.state]) : `url(#${states}-${classes[r.state]})`} />
+                ))}
+                {runs[li].ticks.map(r => (
+                  <rect key={r.x0} x={sx(r.x0)} y={y - TICK_H - 1} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={TICK_H} fill="var(--t1)" />
                 ))}
                 {runs[li].b.map(r => (
                   <rect key={r.x0} x={sx(r.x0)} y={y + LANE_H - B_H} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={B_H} fill={stateColor(classes[r.state])} />
                 ))}
                 {(lane.sparse ? lane.cells : lane.marks ?? []).map((c, i) => c && lane.ts[i] >= t0 && (
-                  <circle
-                    key={lane.ids[i]}
-                    cx={sx(lane.ts[i])}
-                    cy={y + (compare ? A_H : LANE_H) / 2}
-                    r={5}
-                    fill={stateColor(classes[c[0]])}
-                    stroke="var(--card)"
-                    strokeWidth={2}
-                  />
+                  lane.ringed?.[i]
+                    ? (
+                        <g key={lane.ids[i]}>
+                          <circle cx={sx(lane.ts[i])} cy={y + (compare ? A_H : LANE_H) / 2} r={6} fill="var(--card)" />
+                          <circle cx={sx(lane.ts[i])} cy={y + (compare ? A_H : LANE_H) / 2} r={4} fill="none" stroke={stateColor('seeded')} strokeWidth={2} />
+                        </g>
+                      )
+                    : (
+                        <circle
+                          key={lane.ids[i]}
+                          cx={sx(lane.ts[i])}
+                          cy={y + (compare ? A_H : LANE_H) / 2}
+                          r={5}
+                          fill={stateColor(classes[c[0]])}
+                          stroke="var(--card)"
+                          strokeWidth={2}
+                        />
+                      )
                 ))}
                 {s && rightW > 0 && (
                   <text x={svgW - 4} y={y + LANE_H / 2} dy="0.32em" fontSize={12} textAnchor="end" className="tabular" fill={s.both && s.diff / s.both >= 0.5 ? 'var(--bad)' : 'var(--t2)'}>

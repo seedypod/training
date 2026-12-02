@@ -13,13 +13,10 @@ const PHOTO_STEPS: Record<string, string> = {
 }
 const PHOTO_INK = '#11100c'
 const NO_CALL = 'rgba(255,255,255,0.7)'
+const UNSURE_FILL = 'rgba(17,16,12,.88)'
+const UNSURE_INK = '#efe8da'
 
 export const photoColor = (state: string | null | undefined) => (state ? PHOTO_STEPS[state === 'seeded' ? 'empty' : state] ?? null : null)
-
-function alpha(hex: string, a: number): string {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a.toFixed(2)})`
-}
 
 export function PodBox({ box, slot, state, text, conf, on, compact, onEnter, onMove, onLeave, onClick }: {
   box: { x: number, y: number, w: number, h: number }
@@ -38,8 +35,9 @@ export function PodBox({ box, slot, state, text, conf, on, compact, onEnter, onM
 }) {
   const color = photoColor(state)
   const border = color ?? NO_CALL
-  // The tab's fill fades with the reader's confidence, never below 0.45 so the ink stays legible.
-  const fill = color ? alpha(color, Math.max(0.45, conf ?? 1)) : NO_CALL
+  // A sure call fills the tab with the state's colour; an unsure one (p < 0.65) is a dark tab ringed in it. Never
+  // opacity: a faded orange reads as brown.
+  const unsure = !!color && conf !== null && conf !== undefined && conf < 0.65
   return (
     <button
       type="button"
@@ -62,7 +60,9 @@ export function PodBox({ box, slot, state, text, conf, on, compact, onEnter, onM
     >
       <span
         className="absolute bottom-full left-[-2px] mb-[2px] rounded-[4px] px-1 font-mono text-[11px] leading-4 whitespace-nowrap"
-        style={{ background: fill, color: PHOTO_INK }}
+        style={unsure
+          ? { background: UNSURE_FILL, color: UNSURE_INK, boxShadow: `inset 0 0 0 1.5px ${color}` }
+          : { background: color ?? NO_CALL, color: PHOTO_INK }}
       >
         {slot}
         {!compact && ` ${text || '—'}`}
@@ -197,7 +197,7 @@ export function FilmstripTile({ href, src, title, caption, chips, cover, current
 
 // One shared x across every lane and chart inside it: children draw with the same label column, right padding and
 // time span, and this draws the single 1.5px line and the tooltip for the moment under the pointer.
-export function Crosshair({ domain, labelW, padRight = 8, snap, onMove, onPick, tip, children }: {
+export function Crosshair({ domain, labelW, padRight = 8, snap, onMove, onPick, tip, pill, children }: {
   domain: [number, number]
   labelW: number
   padRight?: number
@@ -206,6 +206,8 @@ export function Crosshair({ domain, labelW, padRight = 8, snap, onMove, onPick, 
   onMove: (t: number | null) => void
   onPick?: (t: number) => void
   tip: (t: number) => ReactNode
+  // The moment in a pill on the block's one x axis, at the bottom.
+  pill?: (t: number) => ReactNode
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -252,6 +254,14 @@ export function Crosshair({ domain, labelW, padRight = 8, snap, onMove, onPick, 
           >
             {tip(at.t)}
           </div>
+          {pill && (
+            <div
+              className="tabular pointer-events-none absolute bottom-0.5 z-20 -translate-x-1/2 rounded-full bg-fg px-1.5 text-[11px] leading-4 whitespace-nowrap text-app"
+              style={{ left: sx(at.t) }}
+            >
+              {pill(at.t)}
+            </div>
+          )}
         </>
       )}
     </div>

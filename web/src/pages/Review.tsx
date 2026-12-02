@@ -1122,10 +1122,10 @@ function FocusPanel({ exp, item, group, flat, picked, a, b, view, model, busy, o
                     )
                   : <span className="text-fg-3">not labelled</span>}
               </Kv>
-              <Kv k="Unit pod-state" mark="var(--r-red)">
+              <Kv k="Unit pod-state" mark="var(--r-unit)">
                 {item.unit ? <StateChip state={item.unit.state} conf={item.unit.p} sm /> : <span className="text-fg-3">no reading</span>}
               </Kv>
-              <Kv k={model ? <span title={model.id}>Local · {model.revision}</span> : 'Local model'} mark="var(--r-green)">
+              <Kv k={model ? <span title={model.id}>Local · {model.revision}</span> : 'Local model'} mark="var(--r-new)">
                 {item.local
                   ? <StateChip state={item.local.state} conf={item.local.p} sm />
                   : <span className="text-fg-3">{!model ? 'no model here' : !model.cached ? 'not run yet — open Timeline with it' : 'skipped (dark)'}</span>}

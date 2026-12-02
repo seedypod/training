@@ -96,8 +96,8 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
   const probLanes = lanes.filter(l => l.key.startsWith('device:') || l.key.startsWith('model:'))
   const chance: Series[] = probLanes.map(l => ({ label: l.label, color: l.color!, dash: l.dashed, points: l.ts.map((t, k) => ({ x: t, y: l.cells[k]?.[2] ?? null })) }))
   const cover: Series[] = [
-    { label: 'exg-otsu', color: 'var(--brand)', points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['exg-otsu'] ?? null })) },
-    { label: 'green-threshold', color: 'var(--brand2)', dash: true, points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['green-threshold'] ?? null })) },
+    { label: 'exg-otsu', color: 'var(--t1)', points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['exg-otsu'] ?? null })) },
+    { label: 'green-threshold', color: 'var(--t3)', dash: true, points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['green-threshold'] ?? null })) },
   ]
   // Midnights for the charts' x labels.
   const midnights: number[] = []
@@ -151,10 +151,11 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
                       if (i >= 0) go('captures', { cid: ids[i], slot })
                     }}
                     tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} />}
+                    pill={t => when(new Date(t).toISOString(), tz)}
                   >
-                    <Swimlanes lanes={lanes} classes={tl.data.classes} formatT={x => when(new Date(x).toISOString(), tz)} labelW={LABEL_W} domain={domain} shared />
+                    <Swimlanes lanes={lanes} classes={tl.data.classes} formatT={x => when(new Date(x).toISOString(), tz)} labelW={LABEL_W} domain={domain} shared axis={false} />
                     <ChartRow title="Chance of a plant" sub="1 − P(empty)" series={chance}>
-                      <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
+                      <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} axis={false} />
                     </ChartRow>
                     <ChartRow title="Leaf cover" sub="share of the pod crop" series={cover}>
                       <LineChart series={cover} height={150} yMin={0} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, coverMax < 0.05 ? 1 : 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
@@ -374,12 +375,12 @@ function DayByDay({ exp, slot, points, lanes, classes, sown, tz, current, local 
               chips={(
                 <>
                   <div className="flex items-center gap-1" title={`Unit: ${pctOf(u?.[1])}`}>
-                    <LineSwatch color="var(--r-red)" />
+                    <LineSwatch color="var(--r-unit)" />
                     <StateChip state={u ? classes[u[0]] : null} sm />
                   </div>
                   {local && (
                     <div className="flex items-center gap-1" title={`${local.label}: ${pctOf(m?.[1])}`}>
-                      <LineSwatch color={local.color ?? 'var(--r-green)'} dashed={local.dashed} />
+                      <LineSwatch color={local.color ?? 'var(--r-new)'} dashed={local.dashed} />
                       <StateChip state={m ? classes[m[0]] : null} sm />
                     </div>
                   )}

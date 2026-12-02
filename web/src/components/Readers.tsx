@@ -1,10 +1,12 @@
 import { day } from '../lib/format'
+import type { Dash } from './charts'
 
-// Readers in fixed roles (doc §1): the unit's pod-state red, the newest local model green, older local models violet,
-// the rules a dashed quiet line. Never state colours: those are taken by the classes.
+// Readers in fixed roles (doc §1): the newest local model cream, the unit's pod-state violet, a local copy of the unit's
+// weights grey dashed, any other local model and the rules quiet dotted/dashed lines. Never state colours, and never
+// green or red: those read as a plant state.
 
 export type ModelMeta = { revision: string, version: number, trainedAt: string | null }
-export type ReaderLook = { color: string, dashed?: boolean, name: string, sub: string, short: string }
+export type ReaderLook = { color: string, dashed?: Dash, name: string, sub: string, short: string }
 
 export function newestModel(models: Record<string, ModelMeta>): string | null {
   const ids = Object.keys(models)
@@ -17,7 +19,7 @@ export function newestModel(models: Record<string, ModelMeta>): string | null {
 export function readerLook(key: string, models: Record<string, ModelMeta>, label?: string, unit: string[] = []): ReaderLook {
   if (key.startsWith('device:')) {
     const a = key.slice(7)
-    return { color: 'var(--r-red)', name: `Unit · ${a}`, sub: 'the unit\'s own call', short: 'the unit' }
+    return { color: 'var(--r-unit)', name: `Unit · ${a}`, sub: 'the unit\'s own call', short: 'the unit' }
   }
   if (key.startsWith('model:')) {
     const id = key.slice(6)
@@ -26,8 +28,8 @@ export function readerLook(key: string, models: Record<string, ModelMeta>, label
     const same = !!m && unit.includes(m.revision)
     const name = m ? m.revision : label ?? id
     return {
-      color: newest ? 'var(--r-green)' : 'var(--r-violet)',
-      dashed: !newest && same,
+      color: newest ? 'var(--r-new)' : same ? 'var(--r-old)' : 'var(--t2)',
+      dashed: newest ? undefined : same ? true : 'dotted',
       name,
       sub: m ? `local · v${m.version}${m.trainedAt ? ` · trained ${day(m.trainedAt)}` : ''}${newest ? ' · newest' : ''}${same ? ' · the unit\'s weights' : ''}` : 'local',
       short: m ? `${m.revision.replace(/-\d{4}-\d{2}(-\d{2})?$/, '')} v${m.version}` : name,
@@ -44,7 +46,7 @@ export function ReaderSwatch({ look, size = 10 }: { look: Pick<ReaderLook, 'colo
       aria-hidden
       className="inline-block shrink-0 rounded-[3px]"
       style={look.dashed
-        ? { width: size, height: size, border: `1.5px dashed ${look.color}` }
+        ? { width: size, height: size, border: `1.5px ${look.dashed === 'dotted' ? 'dotted' : 'dashed'} ${look.color}` }
         : { width: size, height: size, background: look.color }}
     />
   )
