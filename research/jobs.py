@@ -122,6 +122,8 @@ def start(kind: str, title: str, args: list[str], params: dict, single: bool = F
         proc = subprocess.Popen(argv, cwd=config.ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                                 env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONPATH": str(config.ROOT)})
         _procs[job_id] = proc
+        job["pid"] = proc.pid
+        _write(job)
     threading.Thread(target=_wait, args=(job_id, proc, log), daemon=True).start()
     return get(job_id)
 
@@ -158,15 +160,28 @@ def delete(job_id: str) -> None:
     shutil.rmtree(path)
 
 
+def _alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def recover() -> None:
-    """At startup: nothing can still be running."""
+    """At startup: a job still marked running whose process is gone was cut off. One whose process lives belongs to
+    another Research on the same data folder (a second port, a worktree), so leave it to that one."""
     if not config.JOBS.exists():
         return
     for p in config.JOBS.iterdir():
         f = p / "job.json"
         if f.exists():
             job = json.loads(f.read_text())
-            if job["status"] in ACTIVE:
+            if job["status"] in ACTIVE and not _alive(job.get("pid")):
                 job["status"] = "interrupted"
                 job["finishedAt"] = job["finishedAt"] or _now()
                 _write(job)

@@ -343,6 +343,13 @@ class TrainRuns(unittest.TestCase):
         self.assertEqual(job["error"], "no photos here")
         jobs.delete(job["id"])
 
+    def test_a_second_server_leaves_a_live_run_alone(self):
+        job = jobs.start("train", "Sleeps", ["-c", "import time; time.sleep(2)"], {})
+        jobs.recover()
+        self.assertEqual(jobs.get(job["id"])["status"], "running")
+        self.assertEqual(_finish(job["id"])["status"], "done")
+        jobs.delete(job["id"])
+
     def test_health_reports_an_unreachable_unit(self):
         h = self.client.get("/api/pod/health?pod=127.0.0.1:9").json()
         self.assertFalse(h["ok"])
