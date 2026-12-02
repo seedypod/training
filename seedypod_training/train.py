@@ -184,11 +184,11 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--revision", default="local", help="Name of this model, e.g. bootstrap-2026-11")
     ap.add_argument("--notes", help="One line for the Analysis screen; defaults to a weak-label disclaimer when synthetic")
     ap.add_argument("--no-synthetic", dest="synthetic", action="store_false", help="Train only on real labelled crops")
-    ap.add_argument("--epochs", type=int, default=14)
-    ap.add_argument("--batch", type=int, default=64)
-    ap.add_argument("--lr", type=float, default=3e-3)
-    ap.add_argument("--holdout", type=float, default=0.2)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--epochs", type=int, default=14, help="Passes over the training crops")
+    ap.add_argument("--batch", type=int, default=64, help="Crops per optimiser step")
+    ap.add_argument("--lr", type=float, default=3e-3, help="Adam's learning rate; it anneals to zero over the epochs")
+    ap.add_argument("--holdout", type=float, default=0.2, help="Share of stills held out for scoring, newest first")
+    ap.add_argument("--seed", type=int, default=0, help="Fixes shuffling, augmentation and synthetic plants")
     return ap
 
 

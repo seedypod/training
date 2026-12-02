@@ -6,6 +6,7 @@ Jobs outlive a page reload but not the server: one still `running` when Research
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from . import config
 
 ACTIVE = ("queued", "running")
 EPOCH = re.compile(r"^epoch (\d+)/(\d+): loss ([0-9.]+) \((\d+) s\)", re.M)
+DATA = re.compile(r"^crops labelled: (\{.*?\}); abstained/skipped: (\{.*?\}); synthetic classes: (\[.*?\])$", re.M)
 
 _procs: dict[str, subprocess.Popen] = {}
 _lock = threading.Lock()
@@ -45,11 +47,36 @@ def _write(job: dict) -> None:
     tmp.replace(path)
 
 
+def _data(log: str) -> dict | None:
+    """The training data, as the trainer prints it before the first epoch."""
+    m = DATA.search(log)
+    if not m:
+        return None
+    try:
+        return {"real": ast.literal_eval(m[1]), "skipped": ast.literal_eval(m[2]), "synthetic": ast.literal_eval(m[3])}
+    except (ValueError, SyntaxError):
+        return None
+
+
+def _last_line(job_id: str) -> str | None:
+    path = _dir(job_id) / "log.txt"
+    if not path.exists():
+        return None
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - 4096))
+        lines = [line.strip() for line in f.read().decode("utf-8", errors="replace").splitlines() if line.strip()]
+    return lines[-1][:300] if lines else None
+
+
 def get(job_id: str) -> dict:
     job = json.loads((_dir(job_id) / "job.json").read_text())
     if job["kind"] == "train":
         log = log_text(job_id)
         job["epochs"] = [{"epoch": int(e), "of": int(n), "loss": float(loss), "seconds": int(s)} for e, n, loss, s in EPOCH.findall(log)]
+        job["data"] = _data(log)
+    # The runs list shows why a run failed without opening its log: a traceback's last line names the error.
+    if job["status"] == "failed":
+        job["error"] = _last_line(job_id)
     return job
 
 

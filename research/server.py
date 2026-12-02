@@ -213,6 +213,19 @@ def train(body: TrainBody) -> dict:
                       {"trainer": t.id, "export": body.export, **body.params})
 
 
+@app.post("/api/train/command")
+def train_command(body: TrainBody) -> dict:
+    """The command Start training would run, for the form's preview."""
+    store.export_root(body.export)
+    return {"argv": ["python", *trainers.argv(trainers.TRAINERS[body.trainer], body.export, body.params)]}
+
+
+@app.get("/api/train/learn")
+def train_learn(export: str, holdout: float = 0.2, synthetic: bool = True) -> dict:
+    store.export_root(export)
+    return {"data": trainers.learn_from(export, holdout, synthetic)}
+
+
 class EvalBody(BaseModel):
     export: str
     models: list[str] = []
@@ -294,6 +307,12 @@ def model_file(model_id: str) -> Response:
     path = models.path_of(model_id)
     revision = json.loads(path.read_text()).get("revision") or model_id
     return FileResponse(path, media_type="application/json", filename=f"pod-state-{revision}.json")
+
+
+@app.get("/api/pod/health")
+def pod_health(host: str = Query("", alias="pod")) -> dict:
+    # `pod` lets Settings test an address before saving it.
+    return pod.health(host.strip() or None)
 
 
 @app.get("/api/pod/models")

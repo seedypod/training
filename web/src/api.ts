@@ -241,3 +241,30 @@ export type LabelRowMore = LabelRow & { sowingConflict: string | null }
 
 // Telemetry buckets with their reading count: [t (s), mean, min, max, readings]; `bucket` is the bucket width in s.
 export type TelemetryBuckets = Record<string, { n: number, bucket: number, points: [number, number, number, number, number][] }>
+
+// Train, Runs, Models and Sync (design §5).
+
+/** A trainer as the form builds it: `essential` options show up front, `later` ones can't run yet. */
+export type TrainerForm = Omit<Trainer, 'params'> & { params: (Param & { essential: boolean })[], skips: string[], later: boolean }
+
+export type RunData = { real: Record<string, number>, skipped: Record<string, number>, synthetic: string[] }
+/** A run as /api/jobs returns it: a training run carries its data once labelled, a failed one its last log line. */
+export type Run = Job & { data?: RunData | null, error?: string | null }
+
+/** What a run on an export would train on, from its newest evaluate run plus the labels reviewed here. */
+export type LearnFrom = {
+  run: string
+  at: string
+  crops: Record<string, number>
+  offUnit: number
+  skipped: Record<string, number>
+  window: [string, string] | null
+  stills: number
+  heldOut: number
+  synthetic: string[]
+  samples: Record<string, { captureId: string, slot: number, ts: string }[]>
+}
+
+export type ModelRow = Model & { origin: 'run' | 'core' | 'file' }
+
+export type PodHealth = { ok: boolean, url: string, ms: number, unitTime?: string | null, error?: string }
