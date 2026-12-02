@@ -67,6 +67,8 @@ class Api(unittest.TestCase):
         d = self.client.get(f"/api/exports/{NAME}/captures/upper-a").json()
         self.assertEqual((d["width"], d["height"], d["prev"], d["next"]), (320, 240, None, "upper-b"))
         self.assertEqual(d["slots"][3]["box"], {"x": 0, "y": 0, "w": 0.25, "h": 0.25})  # the label's own box
+        self.assertEqual(d["file"], "upper-a.jpg")
+        self.assertEqual([d["slots"][0]["rules"], d["slots"][1]["rules"]], ["empty", "ready"])  # what cover alone says
         self.assertEqual(len(self.client.get(f"/api/exports/{NAME}/slots/1").json()), 4)
 
     def test_refuses_what_isnt_an_export(self):
@@ -131,6 +133,7 @@ class Api(unittest.TestCase):
         self.assertEqual(t["cameras"]["upper"]["gaps"], [["2026-11-01T12:00:00.000Z", "2026-11-01T23:00:00.000Z"]])
         lane = t["slots"]["4"]
         self.assertEqual(lane["label"][0], [0, None, None])  # seeded is shown as empty, as training reads it
+        self.assertEqual(t["seeded"], {"4": {"label": [0]}})  # ...and flagged beside it, for the seeded ring
         self.assertEqual(len(lane[f"model:{m['id']}"][0]), 3)
         self.assertEqual(lane["rules"], [[0, None, None], [0, None, None]])
         self.assertEqual(self.client.get(f"/api/exports/{NAME}/timeline?slots=31").status_code, 404)

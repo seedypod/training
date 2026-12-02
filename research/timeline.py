@@ -103,6 +103,8 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
     readers += [{"key": f"model:{m}", "label": f"{meta[m]['revision']} v{meta[m]['version']}"} for m in model_ids]
     readers.append({"key": "rules", "label": "Leaf cover rules"})
     cameras, out_slots = {}, {}
+    # Still indices a human called `seeded`: the cells read empty (as training does); this keeps the ring for display.
+    seeded: dict[str, dict[str, list[int]]] = {}
     wanted = slots or list(range(1, 31))
     for camera in ("upper", "lower"):
         mine = [s for s in wanted if s in camera_slots(camera)]
@@ -114,12 +116,17 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
         order = camera_slots(camera)
         for slot in mine:
             rows: dict[str, list] = {r["key"]: [] for r in readers}
-            for cap in caps:
+            rings: dict[str, list[int]] = {}
+            for i, cap in enumerate(caps):
                 key = (cap["id"], slot)
                 label = data.labels.get(key)
                 rows["label"].append(_cell(label["label"]) if label else None)
+                if label and label["label"] == "seeded":
+                    rings.setdefault("label", []).append(i)
                 if kept:
                     rows["verified"].append(_cell(kept.get(key)))
+                    if kept.get(key) == "seeded":
+                        rings.setdefault("verified", []).append(i)
                 for a in data.device_analyzers:
                     d = data.device.get(key, {}).get(a)
                     p = (d or {}).get("probabilities") or {}
@@ -135,4 +142,6 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
                 cover = data.export.cover.get(key)
                 rows["rules"].append(_cell(rule_class(max(cover.values()))) if cover else None)
             out_slots[str(slot)] = rows
-    return {"classes": list(CLASSES), "readers": readers, "cameras": cameras, "slots": out_slots}
+            if rings:
+                seeded[str(slot)] = rings
+    return {"classes": list(CLASSES), "readers": readers, "cameras": cameras, "slots": out_slots, "seeded": seeded}

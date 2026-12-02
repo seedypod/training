@@ -7,7 +7,12 @@ import { StateChip, stateColor } from './ui'
 // less sure. Gaps longer than MAX_GAP (night, a missing day) stay empty. Sparse lanes (human labels) are dots.
 
 export type Cell = [number, number | null, number | null] | null
-export type Lane = { key: string, label: string, sub?: string, ts: number[], ids: string[], cells: Cell[], sparse?: boolean, marks?: Cell[], gaps?: Gap[] }
+export type Lane = { key: string, label: string, sub?: string, ts: number[], ids: string[], cells: Cell[], sparse?: boolean, marks?: Cell[], gaps?: Gap[]
+  // Optional: which dots a human called `seeded` (drawn as a ring), and the reader's colour as a swatch by its label.
+  ringed?: boolean[]
+  color?: string
+  dashed?: boolean
+}
 
 export const MAX_GAP = 3 * 3600_000
 const LABEL_W = 150
@@ -28,7 +33,7 @@ export function nearest(ts: number[], t: number): number {
   return Math.abs(ts[lo] - t) <= Math.abs(ts[hi] - t) ? lo : hi
 }
 
-export function StateLegend({ sparse = true }: { sparse?: boolean }) {
+export function StateLegend({ sparse = true, seeded }: { sparse?: boolean, seeded?: boolean }) {
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-2">
       {CLASSES.map(c => <StateChip key={c} state={c} />)}
@@ -40,16 +45,26 @@ export function StateLegend({ sparse = true }: { sparse?: boolean }) {
           human label
         </span>
       )}
+      {seeded && (
+        <span className="inline-flex items-center gap-1 text-fg-3">
+          <span className="size-2.5 rounded-full" style={{ boxShadow: 'inset 0 0 0 2px var(--empty)' }} />
+          seeded (trains as empty)
+        </span>
+      )}
     </div>
   )
 }
 
-export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: {
+export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, labelW = LABEL_W, domain, shared }: {
   lanes: Lane[]
   classes: readonly string[]
   onPick?: (lane: Lane, index: number) => void
   tooltip?: 'all' | 'lane'
   formatT: (t: number) => string
+  // Inside a Crosshair block: a fixed label column and time span shared with the charts below, and no hover of its own.
+  labelW?: number
+  domain?: [number, number]
+  shared?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
@@ -62,10 +77,10 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
   const [hover, setHover] = useState<{ t: number, lane: number, px: number, py: number } | null>(null)
   const hatch = usePatternId()
   const all = lanes.flatMap(l => l.ts)
-  const t0 = Math.min(...all)
-  const t1 = Math.max(...all)
-  const plot = width - LABEL_W - 8
-  const sx = (t: number) => LABEL_W + ((t - t0) / (t1 - t0 || 1)) * plot
+  const t0 = domain?.[0] ?? Math.min(...all)
+  const t1 = domain?.[1] ?? Math.max(...all)
+  const plot = width - labelW - 8
+  const sx = (t: number) => labelW + ((t - t0) / (t1 - t0 || 1)) * plot
   const height = lanes.length * (LANE_H + GAP) + 22
 
   // Runs of the same call at the same certainty, so a month of stills is a few hundred rects, not thousands.
@@ -116,8 +131,8 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
         className={onPick ? 'cursor-pointer' : undefined}
         onMouseMove={(e) => {
           const x = e.nativeEvent.offsetX
-          if (x < LABEL_W) return setHover(null)
-          setHover({ t: t0 + ((x - LABEL_W) / plot) * (t1 - t0), lane: laneAt(e.nativeEvent.offsetY), px: x, py: e.nativeEvent.offsetY })
+          if (shared || x < labelW) return setHover(null)
+          setHover({ t: t0 + ((x - labelW) / plot) * (t1 - t0), lane: laneAt(e.nativeEvent.offsetY), px: x, py: e.nativeEvent.offsetY })
         }}
         onMouseLeave={() => setHover(null)}
         onClick={pick}
@@ -133,11 +148,16 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
           const y = li * (LANE_H + GAP)
           return (
             <g key={lane.key}>
-              <text x={0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--t1)' : 'var(--t2)'}>
+              {lane.color && (
+                lane.sparse
+                  ? <circle cx={5} cy={y + LANE_H / 2} r={4} fill={lane.color} />
+                  : <line x1={0} x2={12} y1={y + LANE_H / 2} y2={y + LANE_H / 2} stroke={lane.color} strokeWidth={2} strokeDasharray={lane.dashed ? '3 2' : undefined} />
+              )}
+              <text x={lane.color ? 18 : 0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--t1)' : 'var(--t2)'}>
                 {lane.label}
                 {lane.sub && <tspan fill="var(--t3)">{` ${lane.sub}`}</tspan>}
               </text>
-              <rect x={LABEL_W} y={y} width={plot} height={LANE_H} rx={3} fill="var(--active)" opacity={0.5} />
+              <rect x={labelW} y={y} width={plot} height={LANE_H} rx={3} fill="var(--active)" opacity={0.5} />
               {(lane.gaps ?? []).map(g => (
                 <rect key={g[0]} x={sx(g[0])} y={y} width={Math.max(2, sx(g[1]) - sx(g[0]))} height={LANE_H} fill={`url(#${hatch})`} />
               ))}
@@ -145,15 +165,25 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: 
                 <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={LANE_H} fill={stateColor(classes[r.state])} opacity={r.op} />
               ))}
               {(lane.sparse ? lane.cells : lane.marks ?? []).map((c, i) => c && (
-                <circle
-                  key={lane.ids[i]}
-                  cx={sx(lane.ts[i])}
-                  cy={y + LANE_H / 2}
-                  r={5}
-                  fill={stateColor(classes[c[0]])}
-                  stroke="var(--card)"
-                  strokeWidth={2}
-                />
+                lane.ringed?.[i]
+                  ? (
+                      // Seeded: a ring in the empty colour inside the same 2px card halo.
+                      <g key={lane.ids[i]}>
+                        <circle cx={sx(lane.ts[i])} cy={y + LANE_H / 2} r={6} fill="var(--card)" />
+                        <circle cx={sx(lane.ts[i])} cy={y + LANE_H / 2} r={4} fill="none" stroke={stateColor('seeded')} strokeWidth={2} />
+                      </g>
+                    )
+                  : (
+                      <circle
+                        key={lane.ids[i]}
+                        cx={sx(lane.ts[i])}
+                        cy={y + LANE_H / 2}
+                        r={5}
+                        fill={stateColor(classes[c[0]])}
+                        stroke="var(--card)"
+                        strokeWidth={2}
+                      />
+                    )
               ))}
             </g>
           )
