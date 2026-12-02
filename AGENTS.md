@@ -8,7 +8,7 @@ This repository trains seedypod's on-device models off the unit. Core
 
 - `seedypod_training/`: the package. `preprocess.py` (pod crops), `model.py` (network and
   weights file), `dataset.py` (core's dataset export), `weak_labels.py`, `synth.py`,
-  `evaluate.py`, `train.py`.
+  `evaluate.py`, `train.py`, `cover.py` (leaf cover: core's rule analysers and rules v3, docs/leaf-cover-v3.md).
 - `research/`: the local web app's server (FastAPI): `store.py` (exports), `images.py`, `models.py`,
   `jobs.py` (subprocess runs under `data/jobs/`), `sync.py`, `evaluate.py`, `trainers.py`, `pod.py`.
   `web/`: its React app (Vite, Tailwind, TanStack Query), served from `web/dist` by the server.

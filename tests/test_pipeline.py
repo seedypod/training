@@ -19,6 +19,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from seedypod_training import cover  # noqa: E402
 from seedypod_training.dataset import Export, extract, iter_crops  # noqa: E402
 from seedypod_training.evaluate import rule_class, scores  # noqa: E402
 from seedypod_training.model import CLASSES, PodStateNet, from_file, logits_hwc, to_file  # noqa: E402
@@ -176,6 +177,66 @@ class Dataset(unittest.TestCase):
         api = [{"camera": "lower", "regions": [{"slot": 16, "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4, "moved": True}]}]
         self.assertEqual(parse_regions(api), {"lower": {16: {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}}})
         self.assertEqual(default_regions("upper")[1], {"x": 0.0684, "y": 0.1381, "w": 0.0975, "h": 0.13})
+
+
+class Cover(unittest.TestCase):
+    def test_leaf_colour_matches_core(self):
+        px = np.array([[[208, 208, 176], [60, 140, 50], [20, 50, 20], [150, 160, 30], [40, 120, 150]]], np.uint8)
+        # A warm-lit tower, a leaf, a leaf too dark to tell, yellow (hue < 75), blue-green past 170 degrees.
+        self.assertEqual(cover.is_leaf_colour(px).tolist(), [[False, True, False, False, False]])
+        self.assertEqual(cover.excess_green(px)[0, 1], (2 * 140 - 60 - 50) // 2 + 128)
+        self.assertEqual(cover.otsu(np.full((10, 10), 128, np.uint8)), 138)  # nothing green: never below the floor
+
+    def test_blobs_match_a_flood_fill(self):
+        mask = np.random.default_rng(3).random((40, 60)) < 0.45
+        labels, size, sum_x, sum_y = cover.label_blobs(mask)
+        seen = np.zeros_like(mask)
+        blobs = []
+        for y, x in zip(*np.nonzero(mask), strict=True):
+            if seen[y, x]:
+                continue
+            stack, pixels = [(y, x)], []
+            seen[y, x] = True
+            while stack:
+                cy, cx = stack.pop()
+                pixels.append((cy, cx))
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < 40 and 0 <= nx < 60 and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            blobs.append(pixels)
+        self.assertEqual(len(size) - 1, len(blobs))
+        for pixels in blobs:
+            ids = {labels[p] for p in pixels}
+            self.assertEqual(len(ids), 1)
+            i = ids.pop()
+            self.assertEqual((size[i], sum_x[i], sum_y[i]), (len(pixels), sum(p[1] for p in pixels), sum(p[0] for p in pixels)))
+
+    def test_blobs_go_to_the_pod_they_grow_from(self):
+        mask = np.zeros((100, 200), bool)
+        mask[40:60, 40:60] = True  # pod 1's plant, in its core
+        mask[45:55, 60:110] = True  # ...reaching into pod 2's box, but not its core
+        mask[5:7, 150:152] = True  # a speck in pod 2's box
+        pods = {1: Rect(0, 0, 100, 100), 2: Rect(100, 0, 100, 100)}
+        got = cover.cover_by_pod(mask, pods, min_blob=10 / 20_000)
+        self.assertAlmostEqual(got[1], (400 + 10 * 40) / 10_000)
+        self.assertEqual(got[2], 0.0)
+
+    def test_v3_balances_on_the_tower(self):
+        img = np.zeros((64, 64, 3), np.uint8)
+        img[:, :32] = (210, 195, 170)  # the tower under a warm light
+        img[:, 32:] = (150, 165, 110)  # a pale leaf under the same light: too unsaturated for v2
+        gains = cover.white_gains(img)
+        np.testing.assert_allclose(cover.balance(img[:1, :1], gains)[0, 0], [200, 200, 200], atol=1)
+        self.assertFalse(cover.is_leaf_colour(img[:1, 32:33])[0, 0])
+        self.assertTrue(cover.v3_mask(img)[0, 40])
+        self.assertFalse(cover.v3_mask(img)[0, 0])
+        self.assertAlmostEqual(cover.cover_v3(img, {1: {"x": 0.5, "y": 0, "w": 0.5, "h": 1}})[1], 1.0)
+        self.assertEqual([cover.rule_class_v3(c) for c in (None, 0.0075, 0.01, 0.06, 0.35)], [None, "empty", "sprouted", "growing", "ready"])
+
+    def test_v3_calls_on_the_24_hour_median(self):
+        ts = ["2026-11-01T00:00:00Z", "2026-11-01T10:00:00Z", "2026-11-01T20:00:00Z", "2026-11-02T00:00:00Z", "2026-11-02T01:00:00Z"]
+        self.assertEqual(cover.smooth_v3(ts, [0.1, 0.0, None, 0.4, 0.3]), [0.1, 0.05, None, 0.2, 0.3])
 
 
 class Synthetic(unittest.TestCase):

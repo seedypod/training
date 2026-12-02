@@ -134,10 +134,11 @@ class Api(unittest.TestCase):
         row = next(r for r in doc["rows"] if r["id"] == "upper-a" and r["slot"] == 4)
         self.assertEqual((row["human"], row["source"]), ("empty", "picked"))
         self.assertEqual(len(row["models"][m["id"]]), 5)
+        self.assertEqual((row["coverV3"], row["rulesV3"]), (0.0, "empty"))
         self.assertEqual((row["deviceConf"], doc["deviceRevisions"]), ({}, {}))  # the synthetic export has no unit readings
         self.assertEqual(self.client.post("/api/models/import", content=b'{"format":"other"}').status_code, 400)
         t = self.client.get(f"/api/exports/{NAME}/timeline?models={m['id']}&slots=4").json()
-        self.assertEqual([r["key"] for r in t["readers"]], ["label", f"model:{m['id']}", "rules"])
+        self.assertEqual([r["key"] for r in t["readers"]], ["label", f"model:{m['id']}", "rules", "rules-v3"])
         self.assertEqual(t["cameras"]["upper"]["ids"], ["upper-a", "upper-c"])  # lit stills with a photo
         self.assertEqual(t["cameras"]["upper"]["gaps"], [["2026-11-01T12:00:00.000Z", "2026-11-01T23:00:00.000Z"]])
         lane = t["slots"]["4"]
@@ -145,6 +146,7 @@ class Api(unittest.TestCase):
         self.assertEqual(t["seeded"], {"4": {"label": [0]}})  # ...and flagged beside it, for the seeded ring
         self.assertEqual(len(lane[f"model:{m['id']}"][0]), 3)
         self.assertEqual(lane["rules"], [[0, None, None], [0, None, None]])
+        self.assertEqual(lane["rules-v3"], [[0, None, None], [0, None, None]])  # flat grey stills: no leaf
         self.assertEqual(self.client.get(f"/api/exports/{NAME}/timeline?slots=31").status_code, 404)
 
     def test_device_revisions(self):

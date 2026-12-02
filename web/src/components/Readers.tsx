@@ -14,7 +14,7 @@ export function newestModel(models: Record<string, ModelMeta>): string | null {
   return ids.reduce((a, b) => ((models[b].trainedAt ?? '') > (models[a].trainedAt ?? '') ? b : a))
 }
 
-/** `key` is a timeline/evaluate reader key: `label`, `verified`, `device:<analyzer>`, `model:<id>` or `rules`.
+/** `key` is a timeline/evaluate reader key: `label`, `verified`, `device:<analyzer>`, `model:<id>`, `rules` or `rules-v3`.
  *  `unit`: the model revisions the unit ran, so a local copy of its weights is drawn dashed. */
 export function readerLook(key: string, models: Record<string, ModelMeta>, label?: string, unit: string[] = []): ReaderLook {
   if (key.startsWith('device:')) {
@@ -36,6 +36,7 @@ export function readerLook(key: string, models: Record<string, ModelMeta>, label
     }
   }
   if (key === 'rules') return { color: 'var(--t2)', dashed: true, name: 'Leaf cover rules', sub: 'cover thresholds, no planting age', short: 'the rules' }
+  if (key === 'rules-v3') return { color: 'var(--t2)', dashed: 'dotted', name: 'Leaf cover rules v3', sub: 'white-balanced cover, 24 h median', short: 'rules v3' }
   if (key === 'verified') return { color: 'var(--t1)', name: 'Verified here', sub: 'labels reviewed in Research', short: 'verified labels' }
   return { color: 'var(--t1)', name: label ?? 'Human label', sub: 'labels from the unit', short: 'the labels' }
 }
