@@ -158,8 +158,8 @@ def list_labellers() -> list[dict]:
 
 @app.get("/api/exports/{name}/review")
 def review_queue(name: str, labeller: str, status: str = "pending", label: str = "", slot: int | None = None,
-                 offset: int = 0, limit: int = 120) -> dict:
-    return labels.queue(name, labeller, status, label, slot, max(0, offset), max(1, min(limit, 500)))
+                 offset: int = 0, limit: int = 120, against: str = "", agreement: str = "all") -> dict:
+    return labels.queue(name, labeller, status, label, slot, max(0, offset), max(1, min(limit, 5000)), against, agreement)
 
 
 class ReviewBody(BaseModel):

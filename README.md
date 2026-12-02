@@ -65,6 +65,14 @@ it already did. **Review labels** shows the proposals by pod and time: select ti
 label, X marks a crop nobody can tell. Decisions go to `data/labels/` (append-only), and verified labels train
 like the unit's own (`--labels-file`); the unit's label wins where both exist. Only models go back to the unit.
 
+A cascade works best: a cheap model labels everything, a stronger one rechecks only what it was unsure of
+(`--recheck <labeller>`: confidence under `--below`, default 0.7, or a label in `--classes`, default
+sprouted, growing and unclear), and you review against both. On the reference unit's 180 human-labelled crops,
+Claude Haiku alone matched 81 %, Sonnet 86 %, and Haiku then Sonnet on Haiku's 86 unsure crops 86 %. Where they
+disagreed (13), Sonnet matched the person 11 times. In **Review labels**, pick the second labeller under
+"vs …": go through **Disagree** first, check the hard classes, look through a page of **Agree**, then accept
+all agreed in one go.
+
 It has no login, so it listens on 127.0.0.1 only. `RESEARCH_DATA` moves its data folder. For work
 on the web app, run `pnpm dev` in `web/` (port 5173, proxying the API on 8765) next to
 `python -m research --reload`. To add a trainer, give its script an argparse `parser()` and list it

@@ -22,6 +22,7 @@ type Row = {
   proposed: string
   confidence: number | null
   note: string | null
+  other: { label: string, confidence: number | null } | null
   review: { decision: string, label: string | null } | null
   unit: string | null
 }
@@ -37,19 +38,22 @@ export function ReviewPage({ exp }: { exp: string | null }) {
   const [status, setStatus] = useState<'pending' | 'reviewed' | 'all'>('pending')
   const [proposed, setProposed] = useState('')
   const [offset, setOffset] = useState(0)
+  // A second labeller (a stronger model that rechecked the unsure crops) to review against.
+  const [against, setAgainst] = useState('')
+  const [agreement, setAgreement] = useState<'all' | 'disagree' | 'agree' | 'single'>('all')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [anchor, setAnchor] = useState<number | null>(null)
   const name = labeller ?? sets.data?.[0]?.name ?? null
-  const params = new URLSearchParams({ labeller: name ?? '', status, label: proposed, offset: String(offset), limit: String(PAGE) })
+  const params = new URLSearchParams({ labeller: name ?? '', status, label: proposed, offset: String(offset), limit: String(PAGE), against, agreement: against ? agreement : 'all' })
   const q = useQuery({
-    queryKey: ['review', exp, name, status, proposed, offset],
+    queryKey: ['review', exp, name, status, proposed, offset, against, agreement],
     queryFn: () => api.get<Queue>(`/api/exports/${encodeURIComponent(exp!)}/review?${params}`),
     enabled: !!exp && !!name,
   })
   useEffect(() => {
     setOffset(0)
     setPicked(new Set())
-  }, [name, status, proposed])
+  }, [name, status, proposed, against, agreement])
   const rows = useMemo(() => q.data?.rows ?? [], [q.data])
   const save = useMutation({
     mutationFn: (items: Decision[]) => api.post<{ saved: number }>('/api/labels/reviews', { items }),
@@ -62,9 +66,30 @@ export function ReviewPage({ exp }: { exp: string | null }) {
   })
 
   const chosen = rows.filter(r => picked.has(key(r)))
-  const decide = (label: string | null, accept = false) => {
+  // Every pending crop both labellers called the same, across all pages: accept them in one go.
+  const acceptAgreed = useMutation({
+    mutationFn: async () => {
+      const all = new URLSearchParams({ labeller: name!, status: 'pending', label: proposed, limit: '5000', against, agreement: 'agree' })
+      const agreed = await api.get<Queue>(`/api/exports/${encodeURIComponent(exp!)}/review?${all}`)
+      return api.post<{ saved: number }>('/api/labels/reviews', {
+        items: agreed.rows.map(r => r.proposed === 'unclear'
+          ? { captureId: r.captureId, slot: r.slot, decision: 'unclear', label: null, labeller: `${name}+${against}` }
+          : { captureId: r.captureId, slot: r.slot, decision: 'accepted', label: r.proposed, labeller: `${name}+${against}` }),
+      })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['review'] })
+      void qc.invalidateQueries({ queryKey: ['labellers'] })
+    },
+  })
+  const decide = (label: string | null, accept = false, second = false) => {
     if (!chosen.length || !name) return
     save.mutate(chosen.map((r) => {
+      if (second && r.other) {
+        return r.other.label === 'unclear'
+          ? { captureId: r.captureId, slot: r.slot, decision: 'unclear', label: null, labeller: against }
+          : { captureId: r.captureId, slot: r.slot, decision: r.other.label === r.proposed ? 'accepted' : 'corrected', label: r.other.label, labeller: against }
+      }
       if (accept) {
         return r.proposed === 'unclear'
           ? { captureId: r.captureId, slot: r.slot, decision: 'unclear', label: null, labeller: name }
@@ -80,6 +105,7 @@ export function ReviewPage({ exp }: { exp: string | null }) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return
       const k = e.key.toLowerCase()
       if (k === 'a') decide(null, true)
+      else if (k === 'b' && against) decide(null, false, true)
       else if (k === 'x') decide(null)
       else if (k >= '1' && k <= '6') decide(LABELS[Number(k) - 1])
       else if (k === 'escape') setPicked(new Set())
@@ -118,11 +144,36 @@ export function ReviewPage({ exp }: { exp: string | null }) {
               <>
                 <Select value={name ?? ''} onChange={setLabeller} options={sets.data.map(s => ({ value: s.name, label: `${s.name} (${s.reviewed}/${s.candidates})` }))} />
                 <Segmented value={status} onChange={setStatus} options={[{ value: 'pending', label: 'To review' }, { value: 'reviewed', label: 'Reviewed' }, { value: 'all', label: 'All' }]} />
+                <Select
+                  value={against}
+                  onChange={setAgainst}
+                  options={[{ value: '', label: 'No second opinion' }, ...sets.data.filter(s => s.name !== name).map(s => ({ value: s.name, label: `vs ${s.name}` }))]}
+                />
+                {against && (
+                  <Segmented
+                    value={agreement}
+                    onChange={setAgreement}
+                    options={[{ value: 'disagree', label: 'Disagree' }, { value: 'agree', label: 'Agree' }, { value: 'single', label: 'Only first' }, { value: 'all', label: 'All' }]}
+                  />
+                )}
               </>
             )
           : null}
       />
-      <ErrorBox error={sets.error ?? q.error ?? save.error} />
+      <ErrorBox error={sets.error ?? q.error ?? save.error ?? acceptAgreed.error} />
+      {against && agreement === 'agree' && status === 'pending' && !!q.data?.total && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-ctl border border-line-2 px-3 py-2 text-sm">
+          <span className="text-fg-2">Both labellers agree on {q.data.total}. Look through a page or two first; agreement isn't proof.</span>
+          <Button
+            small
+            variant="primary"
+            disabled={acceptAgreed.isPending}
+            onClick={() => window.confirm(`Accept all ${q.data!.total} crops where ${name} and ${against} agree?`) && acceptAgreed.mutate()}
+          >
+            {acceptAgreed.isPending ? 'Accepting…' : `Accept all ${q.data.total} agreed`}
+          </Button>
+        </div>
+      )}
       {sets.data?.length === 0 && (
         <Empty>
           No labeller has proposed anything yet. Make contact sheets with
@@ -158,6 +209,7 @@ export function ReviewPage({ exp }: { exp: string | null }) {
             <span className="mr-1 text-sm text-fg-2">{chosen.length ? `${chosen.length} selected` : 'Select tiles'}</span>
             <Button small onClick={() => setPicked(new Set(rows.map(key)))}>Select page (S)</Button>
             <Button small variant="primary" disabled={!chosen.length || save.isPending} onClick={() => decide(null, true)}>Accept proposed (A)</Button>
+            {against && <Button small disabled={!chosen.length || save.isPending} onClick={() => decide(null, false, true)}>Take second opinion (B)</Button>}
             {LABELS.map((l, i) => (
               <Button key={l} small disabled={!chosen.length || save.isPending} onClick={() => decide(l)}>
                 <span className="text-fg-3">{i + 1}</span>
@@ -191,6 +243,14 @@ export function ReviewPage({ exp }: { exp: string | null }) {
                     {final && final !== r.proposed && <span className="text-xs text-fg-3">→ {final}</span>}
                     {final && final === r.proposed && <Tag tone="ok">✓</Tag>}
                   </div>
+                  {r.other && (
+                    <div className={cx('mt-0.5 flex items-center gap-1 text-[11px]', r.other.label === r.proposed ? 'text-fg-3' : 'text-warn')}>
+                      {against.split('-').slice(1, 2).join('') || 'second'}:
+                      {' '}
+                      {r.other.label}
+                      {r.other.confidence !== null && ` ${Math.round(r.other.confidence * 100)}%`}
+                    </div>
+                  )}
                   <div className="mt-0.5 truncate text-[11px] text-fg-3">{r.plant ?? 'empty pod'} · {when(r.ts)}</div>
                   {disagrees && <div className="text-[11px] text-warn">unit label: {r.unit}</div>}
                 </button>

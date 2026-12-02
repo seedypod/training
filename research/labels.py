@@ -133,10 +133,15 @@ def review(items: list[dict]) -> int:
 
 
 def queue(export_name: str, labeller: str, status: str = "pending", label: str = "", slot: int | None = None,
-          offset: int = 0, limit: int = 120) -> dict:
-    """A labeller's proposals on this export's stills, by pod then time, with any review and the unit's own label."""
+          offset: int = 0, limit: int = 120, against: str = "", agreement: str = "all") -> dict:
+    """A labeller's proposals on this export's stills, by pod then time, with any review and the unit's own label.
+
+    `against` names a second labeller (a stronger model that rechecked the unsure ones): each row then carries its
+    call as `other`, and `agreement` keeps only the crops where the two `agree`, `disagree`, or where only the first
+    called it (`single`: the ones it was sure of)."""
     data = store.load(export_name)
     done = reviews()
+    second = candidates(against) if against else {}
     plants = {p["slot"]: p.get("plant") for p in data.export.pods}
     rows = []
     for (cid, s), c in candidates(labeller).items():
@@ -146,9 +151,15 @@ def queue(export_name: str, labeller: str, status: str = "pending", label: str =
         r = done.get((cid, s))
         if (status == "pending" and r) or (status == "reviewed" and not r):
             continue
+        o = second.get((cid, s))
+        if agreement == "single" and o is not None:
+            continue
+        if agreement in ("agree", "disagree") and (o is None or (o["label"] == c["label"]) != (agreement == "agree")):
+            continue
         unit = data.labels.get((cid, s))
         rows.append({"captureId": cid, "slot": s, "ts": cap["ts"], "camera": cap["camera"], "plant": plants.get(s),
                      "proposed": c["label"], "confidence": c.get("confidence"), "note": c.get("note"),
+                     "other": {"label": o["label"], "confidence": o.get("confidence")} if o else None,
                      "review": {"decision": r["decision"], "label": r["label"]} if r else None,
                      "unit": unit["label"] if unit else None})
     rows.sort(key=lambda r: (r["slot"], r["ts"]))

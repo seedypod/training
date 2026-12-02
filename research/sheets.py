@@ -57,7 +57,9 @@ Prefer `unclear` to a guess. Write one JSON object per tile, one per line, to `a
 {"sheet": "sheet-0001", "index": 1, "label": "sprouted", "confidence": 0.8}
 ```
 
-`confidence` is your own 0-1 estimate. Label every tile on every sheet you were given.
+`confidence` is your own 0-1 estimate for that tile: high for a clear cap or plant, low for a blurry or borderline
+one. Don't give every tile the same number; it decides which tiles a person checks first. Label every tile on every
+sheet you were given.
 """
 
 
@@ -125,6 +127,18 @@ def _grid(data: store.Loaded, items: list[tuple[dict, int, str, str | None]], ti
     return sheet
 
 
+def recheck(export_name: str, labeller: str, below: float, classes: set[str]) -> list[tuple[dict, int]]:
+    """The crops a first labeller was unsure of, for a second, stronger one: confidence under `below`, or a label in
+    `classes` (e.g. the hard ones, and unclear). By pod, then time, like `select`."""
+    data = store.load(export_name)
+    picks = []
+    for (cid, slot), c in labels.candidates(labeller).items():
+        cap = data.captures.get(cid)
+        if cap is not None and ((c.get("confidence") if c.get("confidence") is not None else 0) < below or c["label"] in classes):
+            picks.append((cap, slot))
+    return sorted(picks, key=lambda p: (p[1], p[0]["ts"]))
+
+
 def reference(export_name: str, out: Path, per_class: int) -> set[tuple[str, int]]:
     """reference.jpg: the newest `per_class` crops of each label a person gave on the unit (the clearest: a plant is
     furthest along then). Returns their keys, so they can be left out of what gets labelled and scored."""
@@ -181,8 +195,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--limit", type=int, default=0, help="At most this many crops (0 = all)")
     ap.add_argument("--by-pod", action="store_true", help="One pod per sheet, oldest first, each tile dated")
     ap.add_argument("--reference", type=int, default=0, help="Add reference.jpg with this many person-labelled crops per label")
+    ap.add_argument("--recheck", help="Instead: only the crops this labeller was unsure of (see --below and --classes)")
+    ap.add_argument("--below", type=float, default=0.7, help="With --recheck: its confidence under this")
+    ap.add_argument("--classes", default="sprouted,growing,unclear", help="With --recheck: or any of these labels")
     args = ap.parse_args(argv)
-    picks = select(args.export, args.every, not args.all_pods, args.gold, args.skip)
+    if args.recheck:
+        picks = recheck(args.export, args.recheck, args.below, {c.strip() for c in args.classes.split(",") if c.strip()})
+    else:
+        picks = select(args.export, args.every, not args.all_pods, args.gold, args.skip)
     if args.reference:
         shown = reference(args.export, args.out, args.reference)
         picks = [p for p in picks if (p[0]["id"], p[1]) not in shown]
