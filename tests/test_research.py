@@ -82,6 +82,34 @@ class Api(unittest.TestCase):
         self.assertEqual(self.client.get(f"/img/{NAME}/upper-a/4.jpg?size=64").status_code, 200)
         self.assertEqual(self.client.get(f"/img/{NAME}/upper-d.jpg").status_code, 404)
 
+    def test_overview_pods_gaps_and_attention(self):
+        o = self.client.get(f"/api/exports/{NAME}").json()
+        pods = {p["slot"]: p for p in o["pods"]}
+        self.assertEqual(len(pods), 30)
+        # The newest lit upper still is upper-c (upper-d has no photo here); lower has no stills at all.
+        self.assertEqual((pods[2]["cover"], pods[2]["coverState"], pods[2]["coverStill"]), (0.5, "ready", "upper-c"))
+        self.assertEqual((pods[3]["plantedAt"], pods[3]["coverState"]), ("2026-10-01", "empty"))
+        self.assertIsNone(pods[20]["cover"])
+        self.assertEqual(o["gaps"], [["2026-11-01T12:00:00.000Z", "2026-11-01T23:00:00.000Z"]])
+        self.assertEqual([a["kind"] for a in o["attention"]], ["no-stills"])
+        self.assertIsNone(self.client.get(f"/api/exports/{NAME}/labels").json()[0]["sowingConflict"])
+
+    def test_sowing_conflicts(self):
+        from research.store import sowing_conflict
+
+        self.assertEqual(sowing_conflict({"label": "growing", "plantedAt": None}), "growing on a pod with no sowing record")
+        self.assertEqual(sowing_conflict({"label": "growing", "plantedAt": "x", "daysSinceSowing": 2}), "growing 2 days after sowing")
+        self.assertIsNone(sowing_conflict({"label": "sprouted", "plantedAt": "x", "daysSinceSowing": 2}))
+        self.assertIsNone(sowing_conflict({"label": "empty", "plantedAt": None}))
+
+    def test_telemetry_since(self):
+        rows = [{"ts": f"2026-11-01T{h:02d}:00:00Z", "sensor": "air_temp", "value": float(h)} for h in range(24)]
+        (config.EXPORTS / NAME / "telemetry.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        every = self.client.get(f"/api/exports/{NAME}/telemetry").json()["air_temp"]
+        self.assertEqual((every["n"], sum(p[4] for p in every["points"])), (24, 24))
+        late = self.client.get(f"/api/exports/{NAME}/telemetry?since=2026-11-01T20:00:00Z").json()["air_temp"]
+        self.assertEqual((late["n"], late["points"][0][1:5], late["points"][-1][1:5]), (4, [20.0, 20.0, 20.0, 1], [23.0, 23.0, 23.0, 1]))
+
     def test_import_predict_and_evaluate(self):
         m = self.client.post("/api/models/import", content=_model_file()).json()
         self.assertEqual((m["revision"], m["source"]), ("unit-test", "imported"))

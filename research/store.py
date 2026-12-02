@@ -12,8 +12,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from seedypod_training.dataset import Export, _jsonl
+from seedypod_training.evaluate import rule_class
 from seedypod_training.preprocess import Rect, box_to_rect
 from seedypod_training.regions import camera_slots
+from seedypod_training.weak_labels import DARK
 
 from . import config, images
 
@@ -126,10 +128,111 @@ def overview(name: str) -> dict:
         "perDay": [{"day": d, **per_day[d]} for d in _days(min(per_day), max(per_day))] if per_day else [],
         "labels": dict(labels),
         "labelSources": dict(sources),
-        "pods": ex.pods,
+        # Each pod with its leaf cover in the newest lit still of its camera (additive: the export's fields stay).
+        "pods": _pod_status(data),
         "growCycles": ex.grow_cycles,
         "deviceAnalyzers": data.device_analyzers,
+        "gaps": stills_gaps(data),
+        "attention": attention(data),
     }
+
+
+# Overview: what each pod looks like now, and the few things worth a look first. Cheap: brightness is cached.
+
+COVER = "exg-otsu"
+PLANT_STATES = ("sprouted", "growing", "ready", "unhealthy")
+
+
+def _ts(t: str) -> datetime:
+    return datetime.fromisoformat(t.replace("Z", "+00:00"))
+
+
+def _lit(data: Loaded, cap: dict) -> bool | None:
+    """None when there's no photo here to tell."""
+    path = data.export.image_path(cap)
+    return None if path is None else images.brightness(path) >= DARK
+
+
+def stills_gaps(data: Loaded) -> list[list[str]]:
+    """[start, end] of every stretch with no still from either camera: the unit wasn't capturing."""
+    from .timeline import GAP_HOURS
+
+    ts = sorted(c["ts"] for c in data.export.captures)
+    return [[a, b] for a, b in zip(ts, ts[1:], strict=False) if (_ts(b) - _ts(a)).total_seconds() > GAP_HOURS * 3600]
+
+
+def _pod_status(data: Loaded) -> list[dict]:
+    newest: dict[str, dict] = {}
+    for camera in ("upper", "lower"):
+        for c in sorted((c for c in data.export.captures if c["camera"] == camera), key=lambda c: c["ts"], reverse=True):
+            if _lit(data, c):
+                newest[camera] = c
+                break
+    pods = {p["slot"]: p for p in data.export.pods}
+    out = []
+    for slot in range(1, 31):
+        cap = newest.get("upper" if slot <= 15 else "lower")
+        cover = data.export.cover.get((cap["id"], slot), {}).get(COVER) if cap else None
+        out.append({**pods.get(slot, {"slot": slot, "plant": None, "plantedAt": None, "status": None}),
+                    "cover": cover, "coverState": rule_class(cover), "coverAt": cap["ts"] if cap else None,
+                    "coverStill": cap["id"] if cap else None})
+    return out
+
+
+def sowing_conflict(row: dict) -> str | None:
+    """Why a human label can't be right given when the pod was sown, or None. Loose on purpose: seeds sprout late."""
+    label, days = row.get("label"), row.get("daysSinceSowing")
+    if label in PLANT_STATES and not row.get("plantedAt"):
+        return f"{label} on a pod with no sowing record"
+    if label in PLANT_STATES and days is not None and days < 0:
+        return f"{label} before it was sown"
+    if label in ("growing", "ready") and days is not None and days <= 3:
+        return f"{label} {days} days after sowing"
+    if label == "seeded" and days is not None and days > 21:
+        return f"still seeded {days} days after sowing"
+    return None
+
+
+def attention(data: Loaded) -> list[dict]:
+    """Findings for the Overview strip, most serious first. Each names the page to open."""
+    out: list[dict] = []
+    unit = POD_STATE if POD_STATE in data.device_analyzers else (data.device_analyzers or [None])[0]
+    if unit:
+        grown = [k for k, r in data.labels.items() if r["label"] in PLANT_STATES and unit in data.device.get(k, {})]
+        missed = [k for k in grown if data.device[k][unit]["state"] == "empty"]
+        if len(missed) >= 3 and len(missed) >= 0.3 * len(grown):
+            out.append({"kind": "unit-misses-growth", "tone": "bad", "page": "evaluate",
+                        "title": f"The unit misses growth: {unit} called {len(missed)} of {len(grown)} labelled plants empty",
+                        "detail": "Pods you labelled sprouted or growing that the unit's pod-state read as empty."})
+    conflicts = [r for r in data.export.labels if sowing_conflict(r)]
+    if conflicts:
+        top = Counter(r["label"] for r in conflicts).most_common(1)[0][0]
+        out.append({"kind": "labels-contradict-sowing", "tone": "warn", "page": "labels", "params": {"conflict": 1},
+                    "title": f"{len(conflicts)} {'label contradicts' if len(conflicts) == 1 else 'labels contradict'} sowing",
+                    "detail": f"Mostly {sowing_conflict(next(r for r in conflicts if r['label'] == top))}."})
+    # A camera whose recent stills are mostly dark while the other's are lit: covered, unplugged or misaimed.
+    recent = {}
+    for cam in ("upper", "lower"):
+        last = sorted((c for c in data.export.captures if c["camera"] == cam), key=lambda c: c["ts"])[-24:]
+        recent[cam] = [b for b in (_lit(data, c) for c in last) if b is not None]
+    share = {cam: sum(v) / len(v) for cam, v in recent.items() if len(v) >= 6}
+    for cam, other in (("upper", "lower"), ("lower", "upper")):
+        if cam in share and other in share and share[cam] < 0.25 and share[other] >= 0.5:
+            out.append({"kind": "camera-dark", "tone": "warn", "page": "captures", "params": {"camera": cam},
+                        "title": f"{cam.capitalize()} camera dark",
+                        "detail": f"{sum(recent[cam])} of its last {len(recent[cam])} stills are lit, "
+                                  f"against {sum(recent[other])} of {len(recent[other])} on the {other} camera."})
+    gaps = stills_gaps(data)
+    if gaps:
+        a, b = max(gaps, key=lambda g: _ts(g[1]) - _ts(g[0]))
+        hours = round((_ts(b) - _ts(a)).total_seconds() / 3600)
+        start, end = _ts(a).astimezone(data.tz), _ts(b).astimezone(data.tz)
+        if hours >= 6:
+            more = f" ({len(gaps) - 1} shorter {'gap' if len(gaps) == 2 else 'gaps'} too)" if len(gaps) > 1 else ""
+            out.append({"kind": "no-stills", "tone": "warn", "page": "telemetry", "params": {"range": "30d"},
+                        "title": f"No stills for {hours} h from {start:%b} {start.day}",
+                        "detail": f"No photos from {start:%b} {start.day} {start:%H:%M} to {end:%b} {end.day} {end:%H:%M}{more}."})
+    return out
 
 
 def _days(first: str, last: str) -> list[str]:
@@ -193,25 +296,30 @@ def slot_series(name: str, slot: int) -> list[dict]:
 
 
 def labels(name: str) -> list[dict]:
-    return load(name).export.labels
+    # `sowingConflict` is added for the Labels page; the export's own fields are unchanged.
+    return [{**r, "sowingConflict": sowing_conflict(r)} for r in load(name).export.labels]
 
 
-_telemetry: dict[str, tuple[float, dict]] = {}
+_telemetry: dict[tuple[str, str | None], tuple[float, dict]] = {}
 
 
-def telemetry(name: str, points: int = 600) -> dict:
-    """Each sensor's readings, averaged into at most `points` equal time buckets."""
+def telemetry(name: str, points: int = 260, since: str | None = None) -> dict:
+    """Each sensor's readings from `since` (ISO time; every reading when None), in at most `points` equal time buckets
+    of [t, mean, min, max, readings]."""
     path = export_root(name) / "telemetry.jsonl"
     if not path.exists():
         return {}
+    start = _ts(since).timestamp() if since else None
     stamp = path.stat().st_mtime
-    hit = _telemetry.get(name)
+    hit = _telemetry.get((name, since))
     if hit and hit[0] == stamp:
         return hit[1]
     series: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for r in _jsonl(path):
         if isinstance(r.get("value"), int | float):
-            series[r["sensor"]].append((datetime.fromisoformat(r["ts"].replace("Z", "+00:00")).timestamp(), float(r["value"])))
+            t = _ts(r["ts"]).timestamp()
+            if start is None or t >= start:
+                series[r["sensor"]].append((t, float(r["value"])))
     out = {}
     for sensor, rows in series.items():
         rows.sort()
@@ -219,8 +327,12 @@ def telemetry(name: str, points: int = 600) -> dict:
         width = max((t1 - t0) / points, 1.0)
         buckets: dict[int, list[float]] = defaultdict(list)
         for t, v in rows:
-            buckets[int((t - t0) / width)].append(v)
-        out[sensor] = {"n": len(rows), "points": [[round(t0 + (b + 0.5) * width), round(sum(v) / len(v), 4), min(v), max(v)]
-                                                  for b, v in sorted(buckets.items())]}
-    _telemetry[name] = (stamp, out)
+            buckets[min(int((t - t0) / width), points - 1)].append(v)  # the newest reading joins the last bucket
+        out[sensor] = {"n": len(rows), "bucket": round(width),
+                       "points": [[round(t0 + (b + 0.5) * width), round(sum(v) / len(v), 4), min(v), max(v), len(v)]
+                                  for b, v in sorted(buckets.items())]}
+    # Each range is its own entry; a few ranges per export, so a small cap is plenty.
+    if len(_telemetry) > 16:
+        _telemetry.clear()
+    _telemetry[(name, since)] = (stamp, out)
     return out
