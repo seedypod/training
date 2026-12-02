@@ -1,0 +1,213 @@
+// Studio's HTTP API (studio/server.py). Types mirror what each route returns.
+
+export const CLASSES = ['empty', 'sprouted', 'growing', 'ready', 'unhealthy'] as const
+export type State = (typeof CLASSES)[number]
+
+export type Box = { x: number, y: number, w: number, h: number }
+export type Pod = { slot: number, plant: string | null, plantedAt: string | null, status: string | null, notes?: string | null }
+
+export type ExportSummary = {
+  name: string
+  exportedAt: string
+  window: { from: string, to: string }
+  unit: { name: string, id: string, model: string, timezone: string }
+  core: string
+  counts: Record<string, number>
+  captures: number
+  photos: number
+  bytes: number
+}
+
+export type Overview = ExportSummary & {
+  perDay: { day: string, upper?: number, lower?: number }[]
+  labels: Record<string, number>
+  labelSources: Record<string, number>
+  pods: Pod[]
+  deviceAnalyzers: string[]
+  manifest: { analyzers?: { id: string, version: number, label: string, rows: number, primary: boolean }[] }
+}
+
+export type CaptureRow = { id: string, camera: 'upper' | 'lower', ts: string, day: string, photo: boolean, brightness: number | null, labels: number }
+
+export type Reading = { state: string, confidence: number, probabilities: Record<string, number> }
+export type DeviceReading = Reading & { version: number, revision: string | null }
+
+export type LabelRow = {
+  captureId: string
+  ts: string
+  camera: string
+  slot: number
+  label: string
+  labelledAt: string
+  plant: string | null
+  plantedAt: string | null
+  daysSinceSowing: number | null
+  source: string | null
+  suggested: string | null
+  suggestedBy: string | null
+  suggestedConfidence: number | null
+}
+
+export type SlotDetail = {
+  slot: number
+  box: Box
+  label: LabelRow | null
+  cover: Record<string, number>
+  device: Record<string, DeviceReading>
+  pod: Pod | null
+}
+
+export type CaptureDetail = {
+  capture: { id: string, camera: string, ts: string }
+  photo: boolean
+  width: number
+  height: number
+  brightness: number | null
+  slots: SlotDetail[]
+  prev: string | null
+  next: string | null
+}
+
+export type Predictions = Record<string, { dark: true } | { slots: Record<string, Reading> }>
+
+export type SeriesPoint = {
+  id: string
+  ts: string
+  photo: boolean
+  brightness: number | null
+  cover: Record<string, number>
+  device: Record<string, DeviceReading>
+  label: string | null
+}
+
+export type Telemetry = Record<string, { n: number, points: [number, number, number, number][] }>
+
+export type Param = { name: string, flag: string, kind: 'bool' | 'int' | 'float' | 'str', default: unknown, help: string | null }
+export type Trainer = { id: string, title: string, description: string, params: Param[] }
+
+export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'queued'
+export type Job = {
+  id: string
+  kind: 'sync' | 'train' | 'evaluate'
+  title: string
+  params: Record<string, unknown>
+  status: JobStatus
+  createdAt: string
+  finishedAt: string | null
+  exitCode: number | null
+  epochs?: { epoch: number, of: number, loss: number, seconds: number }[]
+}
+
+export type Scores = {
+  n: number
+  abstained: number
+  accuracy: number | null
+  macroF1: number | null
+  recall: Record<string, number>
+  confusion: Record<string, Record<string, number>>
+}
+
+export type Report = {
+  real?: { model: Scores, rules: Scores, note: string }
+  synthetic?: { model: Scores, rules: Scores, note: string }
+  data?: { captures: number, window: [string, string] | null, labels: { real: Record<string, number>, skipped: Record<string, number> }, synthetic: string[], holdout: number }
+}
+
+export type Model = {
+  id: string
+  sha256: string
+  source: 'run' | 'imported'
+  job: string | null
+  file: string
+  bytes: number
+  analyzer: string
+  version: number
+  revision: string
+  classes: string[]
+  trainedAt: string | null
+  notes: string | null
+  minBrightness: number | null
+  training: Report | null
+  layers: number[]
+}
+
+export type PodModel = {
+  id: string
+  source: 'shipped' | 'uploaded'
+  version: number
+  revision: string
+  trainedAt: string | null
+  uploadedAt: string | null
+  enabled: boolean
+  primary: boolean
+}
+
+export type EvalRow = {
+  id: string
+  ts: string
+  camera: string
+  slot: number
+  human: string | null
+  source: string | null
+  weak: string | null
+  reason: string
+  cover: number | null
+  rules: string | null
+  device: Record<string, string>
+  models: Record<string, number[]>
+}
+
+export type EvalDoc = {
+  export: string
+  models: Record<string, { revision: string, version: number, trainedAt: string | null, window: [string, string] | null }>
+  classes: string[]
+  dark: number
+  rows: EvalRow[]
+}
+
+export type Settings = { pod: string, ssh: string, remoteCaptures: string, images: string, days: number, data: string }
+
+export class ApiError extends Error {}
+
+async function request<T>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
+  })
+  if (!res.ok) {
+    const text = await res.text()
+    let detail = text
+    try {
+      detail = JSON.parse(text).detail ?? text
+    }
+    catch { /* not JSON */ }
+    throw new ApiError(typeof detail === 'string' ? detail : JSON.stringify(detail))
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>('GET', path),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {}),
+  put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
+  del: <T>(path: string) => request<T>('DELETE', path),
+  upload: <T>(path: string, file: Blob) => request<T>('POST', path, undefined, file),
+}
+
+const e = encodeURIComponent
+export const img = {
+  still: (exp: string, cid: string, w = 480) => `/img/${e(exp)}/${e(cid)}.jpg?w=${w}`,
+  crop: (exp: string, cid: string, slot: number, size = 160) => `/img/${e(exp)}/${e(cid)}/${slot}.jpg?size=${size}`,
+}
+export const paths = {
+  exp: (exp: string) => `/api/exports/${e(exp)}`,
+  captures: (exp: string) => `/api/exports/${e(exp)}/captures`,
+  capture: (exp: string, cid: string) => `/api/exports/${e(exp)}/captures/${e(cid)}`,
+  predict: (exp: string, cid: string, models: string[]) => `/api/exports/${e(exp)}/captures/${e(cid)}/predict?models=${models.map(e).join(',')}`,
+  slot: (exp: string, slot: number) => `/api/exports/${e(exp)}/slots/${slot}`,
+  labels: (exp: string) => `/api/exports/${e(exp)}/labels`,
+  telemetry: (exp: string) => `/api/exports/${e(exp)}/telemetry`,
+  job: (id: string) => `/api/jobs/${e(id)}`,
+  jobFile: (id: string, name: string) => `/api/jobs/${e(id)}/files/${name}`,
+}

@@ -20,6 +20,37 @@ uv sync --locked
 
 `uv.lock` pins Python 3.11, PyTorch (CPU wheels on Linux), NumPy and Pillow.
 
+## Studio
+
+Studio is a local web app for everything that's too heavy for the unit: browse a month of stills
+with every pod's box, label and readings, follow one pod day by day, chart the sensors, train
+models and watch their loss, run any model on any still, and compare models with the unit's own
+analysers against human labels. It runs on your machine and keeps everything under `data/`.
+
+```sh
+(cd web && pnpm install && pnpm build)   # once, and after pulling web changes
+uv run --locked python -m studio         # http://127.0.0.1:8765
+```
+
+- **Sync & settings** copies new photos off the unit with rsync over SSH (key-only login, e.g.
+  `seedypod@seedypod.local`) and downloads a dataset export without photos. Both are reads.
+- **Stills**, **One pod**, **Labels** and **Sensors** read the chosen export. A still shows each
+  pod's box coloured by its human label, the unit's pod-state reading, a local model's reading or
+  leaf cover, with every class probability on hover.
+- **Train** builds its form from `scripts/train.py`'s options and runs it as its own process.
+  **Runs** follows the log and loss, then shows `report.json`.
+- **Models** lists every run's weights file and any you import (core's shipped model is one
+  click). **Evaluate** scores selected models, the unit's pod-state analysers and the leaf-cover
+  rules on every lit crop; the result compares them against human or weak labels, can drop stills
+  inside a model's training window, and opens the crops behind any cell of a confusion matrix.
+  **Upload** sends a model to the unit's registry (it writes to the unit: it asks for the ingest
+  token each time and never stores it).
+
+It has no login, so it listens on 127.0.0.1 only. `STUDIO_DATA` moves its data folder. For work
+on the web app, run `pnpm dev` in `web/` (port 5173, proxying the API on 8765) next to
+`python -m studio --reload`. To add a trainer, give its script an argparse `parser()` and list it
+in `studio/trainers.py`.
+
 ## Train
 
 ```sh
@@ -117,6 +148,7 @@ change in core's `src/vision/podState.ts` or `src/vision/cnn.ts`.
 ```sh
 uv run --locked ruff check .
 uv run --locked python -m unittest discover -s tests -v
+(cd web && pnpm install --frozen-lockfile && pnpm build)
 ```
 
 The tests use synthetic exports only, including a one-epoch end-to-end training run.

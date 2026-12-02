@@ -9,9 +9,12 @@ This repository trains seedypod's on-device models off the unit. Core
 - `seedypod_training/`: the package. `preprocess.py` (pod crops), `model.py` (network and
   weights file), `dataset.py` (core's dataset export), `weak_labels.py`, `synth.py`,
   `evaluate.py`, `train.py`.
+- `studio/`: the local web app's server (FastAPI): `store.py` (exports), `images.py`, `models.py`,
+  `jobs.py` (subprocess runs under `data/jobs/`), `sync.py`, `evaluate.py`, `trainers.py`, `pod.py`.
+  `web/`: its React app (Vite, Tailwind, TanStack Query), served from `web/dist` by the server.
 - `scripts/train.py`: the training CLI. `scripts/make_parity_fixture.py`: the fixture core's
   parity test reads.
-- `tests/`: synthetic checks only. CI runs `ruff check .` and the unit tests.
+- `tests/`: synthetic checks only. CI runs `ruff check .`, the unit tests and `pnpm build` in `web/`.
 - `data/`: ignored. Exports, photos, runs and weights files stay here, never in Git.
 
 ## Invariants
@@ -34,6 +37,7 @@ This repository trains seedypod's on-device models off the unit. Core
 
 The unit serves a LAN API (port 80 or 3000). Reading is fine: `GET /api/datasets/export`,
 `GET /api/datasets/summary`, `GET /api/vision/regions`. It is a Pi Zero; fetch one export at a
-time and don't poll. Ask before any write, including uploading or enabling a model.
+time and don't poll. Studio's sync and its model registry view follow the same rule: one sync at a time,
+and the registry is read only when someone asks. Ask before any write, including uploading or enabling a model.
 
 Use conventional commit subjects.

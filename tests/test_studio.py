@@ -1,0 +1,126 @@
+"""Studio's API on a synthetic export: no unit, no photos of anyone's home."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["STUDIO_DATA"] = _tmp.name
+
+from fastapi.testclient import TestClient  # noqa: E402
+from test_pipeline import _export  # noqa: E402
+
+from seedypod_training.model import PodStateNet, to_file  # noqa: E402
+from seedypod_training.preprocess import ModelInput  # noqa: E402
+from studio import config, evaluate, jobs, trainers  # noqa: E402
+from studio.server import app  # noqa: E402
+
+NAME = "seedypod-test-20261101-20261102"
+
+
+def setUpModule() -> None:
+    config.EXPORTS.mkdir(parents=True)
+    label = {"captureId": "upper-a", "ts": "2026-11-01T12:00:00.000Z", "camera": "upper", "slot": 4, "label": "seeded",
+             "source": "picked", "region": None, "box": {"x": 0, "y": 0, "w": 0.25, "h": 0.25}}
+    _export(config.EXPORTS, [label])
+    (config.EXPORTS / "junk").mkdir()  # not an export: no manifest
+
+
+def tearDownModule() -> None:
+    _tmp.cleanup()
+
+
+def _model_file() -> bytes:
+    torch.manual_seed(0)
+    return json.dumps(to_file(PodStateNet(), ModelInput(), version=2, revision="unit-test", min_brightness=0.12)).encode()
+
+
+class Api(unittest.TestCase):
+    client = TestClient(app)
+
+    def test_settings_round_trip(self):
+        r = self.client.put("/api/settings", json={"pod": "10.0.0.5:3000", "days": 9999, "nonsense": 1})
+        self.assertEqual((r.json()["pod"], r.json()["days"]), ("10.0.0.5:3000", 365))
+        self.assertNotIn("nonsense", r.json())
+
+    def test_lists_and_reads_the_export(self):
+        self.assertEqual([e["name"] for e in self.client.get("/api/exports").json()], [NAME])
+        o = self.client.get(f"/api/exports/{NAME}").json()
+        self.assertEqual((o["captures"], o["photos"], o["labels"]), (4, 3, {"seeded": 1}))
+        caps = self.client.get(f"/api/exports/{NAME}/captures").json()
+        self.assertEqual([c["photo"] for c in caps], [True, True, True, False])
+        self.assertLess(caps[1]["brightness"], 0.12)
+        d = self.client.get(f"/api/exports/{NAME}/captures/upper-a").json()
+        self.assertEqual((d["width"], d["height"], d["prev"], d["next"]), (320, 240, None, "upper-b"))
+        self.assertEqual(d["slots"][3]["box"], {"x": 0, "y": 0, "w": 0.25, "h": 0.25})  # the label's own box
+        self.assertEqual(len(self.client.get(f"/api/exports/{NAME}/slots/1").json()), 4)
+
+    def test_refuses_what_isnt_an_export(self):
+        self.assertEqual(self.client.get("/api/exports/junk").status_code, 404)
+        self.assertEqual(self.client.get("/api/exports/%2E%2E").status_code, 404)
+        # A slash collapses the path out of /api; whatever answers, it isn't a file outside the data folder.
+        self.assertNotIn("root:", self.client.get("/img/..%2F..%2F..%2Fetc%2Fpasswd").text)
+        self.assertEqual(self.client.get(f"/img/{NAME}/upper-a/20.jpg").status_code, 404)  # a lower-camera pod
+
+    def test_images(self):
+        r = self.client.get(f"/img/{NAME}/upper-a.jpg?w=100")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/jpeg"))
+        self.assertEqual(self.client.get(f"/img/{NAME}/upper-a/4.jpg?size=64").status_code, 200)
+        self.assertEqual(self.client.get(f"/img/{NAME}/upper-d.jpg").status_code, 404)
+
+    def test_import_predict_and_evaluate(self):
+        m = self.client.post("/api/models/import", content=_model_file()).json()
+        self.assertEqual((m["revision"], m["source"]), ("unit-test", "imported"))
+        p = self.client.get(f"/api/exports/{NAME}/captures/upper-a/predict?models={m['id']}").json()
+        self.assertEqual(len(p[m["id"]]["slots"]), 15)
+        self.assertAlmostEqual(sum(p[m["id"]]["slots"]["1"]["probabilities"].values()), 1, places=3)
+        self.assertEqual(self.client.get(f"/api/exports/{NAME}/captures/upper-b/predict?models={m['id']}").json(), {m["id"]: {"dark": True}})
+        with tempfile.TemporaryDirectory() as d:
+            doc = evaluate.run(NAME, [m["id"]], Path(d))
+        self.assertEqual(len(doc["rows"]), 30)  # two lit stills with photos x 15 pods
+        row = next(r for r in doc["rows"] if r["id"] == "upper-a" and r["slot"] == 4)
+        self.assertEqual((row["human"], row["source"]), ("empty", "picked"))
+        self.assertEqual(len(row["models"][m["id"]]), 5)
+        self.assertEqual(self.client.post("/api/models/import", content=b'{"format":"other"}').status_code, 400)
+
+
+class Trainers(unittest.TestCase):
+    def test_form_comes_from_the_parser(self):
+        t = trainers.TRAINERS["pod-state"]
+        params = {p["name"]: p for p in trainers.params(t)}
+        self.assertNotIn("export", params)
+        self.assertEqual((params["synthetic"]["kind"], params["synthetic"]["default"]), ("bool", True))
+        argv = trainers.argv(t, NAME, {"synthetic": False, "epochs": "3", "notes": ""})
+        self.assertIn("--no-synthetic", argv)
+        self.assertEqual(argv[argv.index("--epochs") + 1], "3")
+        self.assertNotIn("--notes", argv)
+
+
+class Jobs(unittest.TestCase):
+    def test_runs_a_process_and_keeps_its_log(self):
+        job = jobs.start("test", "Say hi", ["-c", "print('hi from {out}')"], {})
+        for _ in range(100):
+            if jobs.get(job["id"])["status"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual(jobs.get(job["id"])["status"], "done")
+        self.assertIn("hi from", jobs.log_text(job["id"]))
+        jobs.delete(job["id"])
+        with self.assertRaises(KeyError):
+            jobs.get("../../etc")
+
+
+if __name__ == "__main__":
+    unittest.main()
