@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, CLASSES, img, paths, type EvalDoc, type EvalRow, type Overview, type Pod, type Scores } from '../api'
-import { Confusion, LineChart } from '../components/charts'
+import { Confusion, dashArray, Legend, LineSwatch, type Dash } from '../components/charts'
 import { readerLook, ReaderSwatch, type ReaderLook } from '../components/Readers'
-import { Button, Card, Check, cx, Empty, ErrorBox, Loading, Segmented, StateChip, Suggest } from '../components/ui'
+import { Button, Card, Check, cx, Empty, ErrorBox, Loading, Segmented, StateChip, stateColor, Suggest } from '../components/ui'
 import { pct, when } from '../lib/format'
 import { href } from '../lib/router'
 import { argmax, scores } from '../lib/scores'
@@ -51,6 +51,8 @@ const truthOf = (t: Truth) => (r: EvalRow): string | null =>
 const dayMs = 86400_000
 // Fewer labelled crops than this after a model's training say nothing about how much it dropped.
 const FEW = 20
+// Growing is the class a reader most needs and the one an all-empty reader never finds, so its recall leads.
+const RECALLS = ['growing', ...CLASSES.filter(c => c !== 'growing')]
 
 function ReaderCell({ look }: { look: ReaderLook }) {
   return (
@@ -193,7 +195,7 @@ export function EvalView({ jobId }: { jobId: string }) {
         </div>
       )}
 
-      <Card title="Leaderboard" sub={`${rows.length.toLocaleString()} labelled crops · sorted by macro F1 · click a reader for its confusion matrix`} flush>
+      <Card title="Leaderboard" sub={`${rows.length.toLocaleString()} labelled crops · ranked by macro F1 · click a reader for its confusion matrix and recall by week`} flush>
         {rows.length === 0
           ? <div className="p-4"><Empty>{truth === 'verified' || truth === 'both' ? <>No verified labels in these crops yet. <a className="text-link" href={href('review')}>Review a labeller's proposals</a> first.</> : 'No labelled crops here.'}</Empty></div>
           : (
@@ -202,10 +204,10 @@ export function EvalView({ jobId }: { jobId: string }) {
                   <thead className="text-left text-xs text-fg-3">
                     <tr>
                       <th className="px-4 py-2 font-normal">Reader</th>
-                      <th className="px-2 py-2 text-right font-normal">Accuracy</th>
                       <th className="px-2 py-2 text-right font-normal">Macro F1</th>
+                      {RECALLS.map(c => <th key={c} className="px-2 py-2 text-right font-normal">{c}</th>)}
                       <th className="px-2 py-2 text-right font-normal">Crops</th>
-                      {CLASSES.map(c => <th key={c} className="px-2 py-2 text-right font-normal">{c}</th>)}
+                      <th className="px-2 py-2 text-right font-normal">Accuracy</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -217,25 +219,29 @@ export function EvalView({ jobId }: { jobId: string }) {
                         className={cx('cursor-pointer border-t border-line', p.key === chosen.p.key ? 'bg-active' : 'hover:bg-active/50')}
                       >
                         <td className="max-w-72 px-4 py-2"><ReaderCell look={p.look} /></td>
-                        <td className="tabular px-2 py-2 text-right font-semibold">{pct(s.accuracy)}</td>
-                        <td className="tabular px-2 py-2 text-right">{s.macroF1?.toFixed(3) ?? '–'}</td>
-                        <td className="tabular px-2 py-2 text-right text-fg-2">{s.n.toLocaleString()}</td>
-                        {CLASSES.map(c => (
+                        <td className="tabular px-2 py-2 text-right font-semibold">{s.macroF1?.toFixed(3) ?? '–'}</td>
+                        {RECALLS.map(c => (
                           <td key={c} className={cx('tabular px-2 py-2 text-right', c in s.recall && s.recall[c] <= 0.1 ? 'font-semibold text-danger' : 'text-fg-2')}>
                             {c in s.recall ? pct(s.recall[c], 0) : ''}
                           </td>
                         ))}
+                        <td className="tabular px-2 py-2 text-right text-fg-2">{s.n.toLocaleString()}</td>
+                        <td className="tabular px-2 py-2 text-right text-fg-2">{pct(s.accuracy)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                <p className="border-t border-line px-4 py-2 text-xs text-fg-3">Class columns are recall: the share of each labelled class the reader called right. ≤ 10 % is in red.</p>
+                <p className="border-t border-line px-4 py-2 text-xs text-fg-3">
+                  Ranked by macro F1, the mean of each class's F1: most labelled crops are empty, so accuracy rewards a reader that calls nearly everything empty.
+                  {' '}
+                  Class columns are recall: the share of each labelled class the reader called right. ≤ 10 % is in red.
+                </p>
               </div>
             )}
       </Card>
 
       {rows.length > 0 && (
-        <Card title={<span className="inline-flex items-center gap-2"><ReaderSwatch look={chosen.p.look} />{chosen.p.look.name}</span>} sub={`${chosen.s.n} crops · accuracy ${pct(chosen.s.accuracy)}`}>
+        <Card title={<span className="inline-flex items-center gap-2"><ReaderSwatch look={chosen.p.look} />{chosen.p.look.name}</span>} sub={`${chosen.s.n} crops · macro F1 ${chosen.s.macroF1?.toFixed(3) ?? '–'} · accuracy ${pct(chosen.s.accuracy)}`}>
           <div className="grid gap-6 xl:grid-cols-[auto_minmax(0,1fr)]">
             <div className="min-w-0">
               <Confusion matrix={chosen.s.confusion} classes={CLASSES} onPick={(a, b) => { setCell([a, b]); setMore(false) }} picked={cell} rowLabel="label" colLabel={chosen.p.look.short} />
@@ -263,8 +269,8 @@ export function EvalView({ jobId }: { jobId: string }) {
       <Agreement exp={doc.export} readers={readers} rows={scope} pods={pods} tz={tz} />
       <div className="grid gap-4 xl:grid-cols-2">
         {/* min-w-0: a chart measures its box, so the grid cell must be free to shrink below the chart's width. */}
-        <div className="min-w-0"><Reliability readers={readers} ownRows={ownRows} truth={t} /></div>
-        <div className="min-w-0"><BySowing readers={readers} ownRows={ownRows} truth={t} pods={pods} loading={o.isLoading} /></div>
+        <div className="min-w-0"><Reliability readers={readers} ownRows={ownRows} truth={t} onWeak={truth === 'weak' ? undefined : () => { setTruth('weak'); setCell(null) }} /></div>
+        <div className="min-w-0"><BySowing reader={chosen.p} ownRows={ownRows} truth={t} pods={pods} loading={o.isLoading} /></div>
       </div>
     </div>
   )
@@ -423,12 +429,148 @@ function Agreement({ exp, readers, rows, pods, tz }: { exp: string, readers: Rea
   )
 }
 
+function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T>(null)
+  const [w, setW] = useState(600)
+  useLayoutEffect(() => {
+    if (!ref.current) return
+    const ro = new ResizeObserver(([e]) => setW(Math.max(200, Math.floor(e.contentRect.width))))
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
+// A rate per bin, n crops behind it. Bins under `min` crops are a hollow marker off the line: a share of three crops
+// is a guess, not a point to draw a trend through.
+type BinSeries = { label: string, color: string, dash?: Dash, points: { y: number | null, n: number }[] }
+
+function HollowSwatch({ min }: { min: number }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-fg-3">
+      <svg width={10} height={10} aria-hidden><circle cx={5} cy={5} r={3.5} fill="none" stroke="var(--t3)" strokeWidth={1.5} /></svg>
+      {`under ${min} crops: hollow, off the line`}
+    </span>
+  )
+}
+
+function BinChart({ bins, series, min, reference, counts, hist, height = 200 }: {
+  bins: { label: string, title: string }[]
+  series: BinSeries[]
+  min: number
+  // A dashed guide value per bin (the diagonal), not data.
+  reference?: { label: string, y: number[] }
+  // A total under each x label.
+  counts?: number[]
+  // Bars of each series' crops per bin under the chart, on the same x.
+  hist?: boolean
+  height?: number
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const [hover, setHover] = useState<number | null>(null)
+  const histH = hist ? 44 : 0
+  const pad = { l: 48, r: 12, t: 8, b: (counts ? 34 : 22) + (hist ? histH + 10 : 0) }
+  const plotB = height - pad.b
+  const band = (width - pad.l - pad.r) / bins.length
+  const sx = (i: number) => pad.l + band * (i + 0.5)
+  const sy = (y: number) => pad.t + (1 - y) * (plotB - pad.t)
+  const solid = (p: BinSeries['points'][number]) => p.y !== null && p.n >= min
+  const nMax = Math.max(1, ...series.flatMap(s => s.points.map(p => p.n)))
+  const histTop = height - histH - 4
+  const bw = Math.max(2, Math.min(10, (band * 0.7) / Math.max(1, series.length) - 1))
+  const lines = series.map(s => s.points.map((p, i) => (i && solid(p) && solid(s.points[i - 1]) ? `M${sx(i - 1)},${sy(s.points[i - 1].y!)}L${sx(i)},${sy(p.y!)}` : '')).join(''))
+  const thin = series.some(s => s.points.some(p => p.n > 0 && !solid(p)))
+  return (
+    <div ref={ref} className="relative">
+      {series.length + (reference ? 1 : 0) > 1 || thin
+        ? (
+            <Legend items={[...series, ...(reference ? [{ label: reference.label, color: 'var(--t3)', dash: true }] : [])]}>
+              {thin && <HollowSwatch min={min} />}
+            </Legend>
+          )
+        : null}
+      <svg width={width} height={height} onMouseLeave={() => setHover(null)} role="img">
+        {[0, 0.25, 0.5, 0.75, 1].map(t => (
+          <g key={t}>
+            <line x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--line)" />
+            <text x={pad.l - 6} y={sy(t)} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)" className="tabular">{pct(t, 0)}</text>
+          </g>
+        ))}
+        {hover !== null && <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={plotB} stroke="var(--t3)" strokeDasharray="2 3" />}
+        {bins.map((b, i) => (
+          <g key={b.label}>
+            <text x={sx(i)} y={plotB + 14} textAnchor="middle" fontSize={10} fill="var(--t3)">{b.label}</text>
+            {counts && <text x={sx(i)} y={plotB + 27} textAnchor="middle" fontSize={10} fill="var(--t3)" className="tabular" opacity={0.8}>{`n ${counts[i]}`}</text>}
+          </g>
+        ))}
+        {reference && (
+          <path d={reference.y.map((y, i) => `${i ? 'L' : 'M'}${sx(i)},${sy(y)}`).join('')} fill="none" stroke="var(--t3)" strokeWidth={1.5} strokeDasharray={dashArray(true)} />
+        )}
+        {/* The first series draws last, so it stays on top where lines overlap. */}
+        {series.map((s, k) => ({ s, d: lines[k] })).reverse().map(({ s, d }) => (
+          <g key={s.label}>
+            <path d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinecap={s.dash ? 'butt' : 'round'} strokeDasharray={dashArray(s.dash)} />
+            {s.points.map((p, i) => p.y === null || p.n === 0
+              ? null
+              : solid(p)
+                ? <circle key={i} cx={sx(i)} cy={sy(p.y)} r={hover === i ? 4.5 : 3} fill={s.color} stroke="var(--card)" strokeWidth={1.5} />
+                : <circle key={i} cx={sx(i)} cy={sy(p.y)} r={3.5} fill="var(--card)" stroke={s.color} strokeWidth={1.5} opacity={0.6} />)}
+          </g>
+        ))}
+        {hist && (
+          <g>
+            <text x={pad.l - 6} y={histTop + 4} dy="0.32em" textAnchor="end" fontSize={10} fill="var(--t3)" className="tabular">{nMax}</text>
+            <text x={pad.l - 6} y={height - 4} textAnchor="end" fontSize={10} fill="var(--t3)">crops</text>
+            <line x1={pad.l} x2={width - pad.r} y1={height - 4} y2={height - 4} stroke="var(--line)" />
+            {bins.map((b, i) => series.map((s, k) => {
+              const n = s.points[i].n
+              const h = (n / nMax) * (histH - 4)
+              const x = sx(i) - (series.length * (bw + 1)) / 2 + k * (bw + 1)
+              return n ? <rect key={`${b.label}-${s.label}`} x={x} y={height - 4 - h} width={bw} height={h} rx={1.5} fill={s.color} opacity={n >= min ? 0.75 : 0.3} /> : null
+            }))}
+          </g>
+        )}
+        {bins.map((b, i) => <rect key={b.label} x={sx(i) - band / 2} y={0} width={band} height={height} fill="transparent" onMouseEnter={() => setHover(i)} />)}
+      </svg>
+      {hover !== null && (
+        <div className="pointer-events-none absolute z-10 min-w-36 rounded-ctl border border-line-2 bg-surface px-2.5 py-1.5 text-xs shadow-lg" style={{ left: sx(hover) > width - 210 ? sx(hover) - 210 : sx(hover) + 12, top: pad.t }}>
+          <div className="mb-1 text-fg-2">{bins[hover].title}</div>
+          {series.map((s) => {
+            const p = s.points[hover]
+            return (
+              <div key={s.label} className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 text-fg-2">
+                  <LineSwatch color={s.color} dashed={s.dash} />
+                  {s.label}
+                </span>
+                <span className="tabular">
+                  <span className={p.n >= min ? 'text-fg' : 'text-fg-3'}>{p.y === null ? '–' : pct(p.y, 0)}</span>
+                  <span className="text-fg-3">{` · ${p.n} crop${p.n === 1 ? '' : 's'}${p.n > 0 && p.n < min ? ', too few' : ''}`}</span>
+                </span>
+              </div>
+            )
+          })}
+          {reference && <div className="mt-1 text-fg-3">{reference.label}: {pct(reference.y[hover], 0)}</div>}
+          {counts && <div className="mt-1 text-fg-3">{counts[hover]} labelled crops in all</div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const BINS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
-const MIN_BIN = 5
+// A bin's hit rate moves 25 points on one crop under 4; fifteen keeps a bin's wobble to a few points per crop.
+const MIN_BIN = 15
 
 // Confidence against the share it got right: a calibrated reader sits on the diagonal.
-function Reliability({ readers, ownRows, truth }: { readers: Reader[], ownRows: (p: Reader) => EvalRow[], truth: (r: EvalRow) => string | null }) {
-  const series = readers.filter(p => p.conf).map((p) => {
+function Reliability({ readers, ownRows, truth, onWeak }: {
+  readers: Reader[]
+  ownRows: (p: Reader) => EvalRow[]
+  truth: (r: EvalRow) => string | null
+  // Set while scoring against something other than weak labels: switches to them.
+  onWeak?: () => void
+}) {
+  const series: BinSeries[] = readers.filter(p => p.conf).map((p) => {
     const hits = BINS.map(() => [0, 0])
     for (const r of ownRows(p)) {
       const c = p.conf!(r)
@@ -438,21 +580,31 @@ function Reliability({ readers, ownRows, truth }: { readers: Reader[], ownRows: 
       hits[b][0]++
       if (call === truth(r)) hits[b][1]++
     }
-    return { label: p.look.name, color: p.look.color, dash: p.look.dashed, points: BINS.map((lo, i) => ({ x: lo + 0.05, y: hits[i][0] >= MIN_BIN ? hits[i][1] / hits[i][0] : null })) }
-  }).filter(s => s.points.some(p => p.y !== null))
+    return { label: p.look.name, color: p.look.color, dash: p.look.dashed, points: BINS.map((_, i) => ({ y: hits[i][0] ? hits[i][1] / hits[i][0] : null, n: hits[i][0] })) }
+  }).filter(s => s.points.some(p => p.n > 0))
   const missing = readers.filter(p => p.key.startsWith('device:') && !series.some(s => s.label === p.look.name))
+  const thin = series.some(s => s.points.some(p => p.n > 0 && p.n < MIN_BIN))
   return (
     <Suggest title="Reliability">
-      <p className="mb-2 text-xs text-fg-3">How sure each reader was against how often it was right. Bins with fewer than {MIN_BIN} labelled crops are left out.{missing.length ? ' This run predates the unit\'s confidence: evaluate again to add it.' : ''}</p>
+      <p className="mb-2 text-xs text-fg-3">How sure each reader was against how often it was right. Bins with fewer than {MIN_BIN} labelled crops are hollow and off the line; the bars below count each bin's crops.{missing.length ? ' This run predates the unit\'s confidence: evaluate again to add it.' : ''}</p>
+      {onWeak && thin && (
+        <p className="mb-2 text-xs text-fg-2">
+          Too few hand labels per bin to trust this curve.
+          {' '}
+          <button type="button" className="text-link hover:underline" onClick={onWeak}>Score against weak labels</button>
+          {' '}
+          for calibration: every lit crop on a planted pod has one.
+        </p>
+      )}
       {series.length
         ? (
-            <LineChart
-              height={220}
-              yMin={0}
-              yMax={1}
-              series={[...series, { label: 'perfectly calibrated', color: 'var(--t3)', dash: true, points: BINS.map(lo => ({ x: lo + 0.05, y: lo + 0.05 })) }]}
-              formatX={x => `${Math.round((x - 0.05) * 100)}–${Math.round((x + 0.05) * 100)} % sure`}
-              formatY={y => pct(y, 0)}
+            <BinChart
+              height={260}
+              min={MIN_BIN}
+              bins={BINS.map(lo => ({ label: `${Math.round(lo * 100)}–${Math.round(lo * 100) + 10}`, title: `${Math.round(lo * 100)}–${Math.round(lo * 100) + 10} % sure` }))}
+              series={series}
+              reference={{ label: 'perfectly calibrated', y: BINS.map(lo => lo + 0.05) }}
+              hist
             />
           )
         : <p className="text-[13px] text-fg-2">No reader here gives a confidence on these crops.</p>}
@@ -460,46 +612,59 @@ function Reliability({ readers, ownRows, truth }: { readers: Reader[], ownRows: 
   )
 }
 
-const BUCKET = 3
+// Weekly bins from sowing, the last one open-ended: few pods are labelled past their third week.
+const WEEKS = 4
+// A class's recall in a week under this many crops is a hollow marker, off the line.
+const MIN_WEEK = 5
 
-// Accuracy against the pod's age: most misses are in the first week, when a sprout is a few pixels.
-function BySowing({ readers, ownRows, truth, pods, loading }: {
-  readers: Reader[]
+// Each class's recall against the pod's age, for one reader: most misses are early, when a sprout is a few pixels.
+function BySowing({ reader, ownRows, truth, pods, loading }: {
+  reader: Reader
   ownRows: (p: Reader) => EvalRow[]
   truth: (r: EvalRow) => string | null
   pods: Map<number, Pod>
   loading: boolean
 }) {
-  const series = readers.map((p) => {
-    const buckets = new Map<number, [number, number]>()
-    for (const r of ownRows(p)) {
-      const d = plantDay(r, pods.get(r.slot))
-      const call = p.read(r)
-      if (d === null || d < 0 || call === null) continue
-      const b = Math.floor(d / BUCKET)
-      const h = buckets.get(b) ?? [0, 0]
-      h[0]++
-      if (call === truth(r)) h[1]++
-      buckets.set(b, h)
-    }
-    const last = Math.max(-1, ...buckets.keys())
-    return {
-      label: p.look.name,
-      color: p.look.color,
-      dash: p.look.dashed,
-      points: Array.from({ length: last + 1 }, (_, b) => {
-        const h = buckets.get(b)
-        return { x: b * BUCKET + (BUCKET - 1) / 2, y: h && h[0] >= MIN_BIN ? h[1] / h[0] : null }
-      }),
-    }
-  }).filter(s => s.points.some(p => p.y !== null))
+  const hits = new Map<string, [number, number][]>()
+  const counts = Array.from({ length: WEEKS }, () => 0)
+  for (const r of ownRows(reader)) {
+    const d = plantDay(r, pods.get(r.slot))
+    const call = reader.read(r)
+    const c = truth(r)
+    if (d === null || d < 0 || call === null || c === null) continue
+    const w = Math.min(WEEKS - 1, Math.floor(d / 7))
+    const h = hits.get(c) ?? Array.from({ length: WEEKS }, (): [number, number] => [0, 0])
+    h[w][0]++
+    if (call === c) h[w][1]++
+    hits.set(c, h)
+    counts[w]++
+  }
+  const series: BinSeries[] = CLASSES.filter(c => hits.has(c)).map((c) => {
+    const h = hits.get(c)!
+    return { label: c, color: stateColor(c), points: h.map(([n, hit]) => ({ y: n ? hit / n : null, n })) }
+  })
+  const last = `${WEEKS - 1}+`
   return (
-    <Suggest title="Accuracy by days since sowing">
-      <p className="mb-2 text-xs text-fg-3">Planted pods only, in {BUCKET}-day steps from each pod's sowing date. Steps with fewer than {MIN_BIN} labelled crops are left out.</p>
+    <Suggest title="Recall by weeks since sowing">
+      <p className="mb-2 text-xs text-fg-3">
+        <span className="inline-flex items-center gap-1.5 align-middle text-fg-2"><ReaderSwatch look={reader.look} size={8} />{reader.look.name}</span>
+        {` (pick another in the leaderboard): the share of each labelled class it called right, by week from the pod's sowing. Planted pods only. Under ${MIN_WEEK} crops a point is hollow.`}
+      </p>
       {loading
         ? <Loading what="Reading sowing dates" />
         : series.length
-          ? <LineChart height={220} yMin={0} yMax={1} series={series} formatX={x => `day ${Math.round(x)}`} formatY={y => pct(y, 0)} />
+          ? (
+              <BinChart
+                height={240}
+                min={MIN_WEEK}
+                bins={counts.map((_, w) => ({
+                  label: `week ${w < WEEKS - 1 ? w : last}`,
+                  title: w < WEEKS - 1 ? `Week ${w} since sowing (days ${w * 7}–${w * 7 + 6})` : `Week ${last} since sowing (day ${w * 7} on)`,
+                }))}
+                series={series}
+                counts={counts}
+              />
+            )
           : <p className="text-[13px] text-fg-2">No labelled crops on pods with a sowing date.</p>}
     </Suggest>
   )
