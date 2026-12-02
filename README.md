@@ -61,16 +61,17 @@ uv run --locked python -m research.labels import --labeller claude-haiku-5-5 --s
 trusting it (`python -m research.labels score --labeller NAME --export EXPORT`); `--by-pod` puts one pod per sheet,
 oldest first and dated, so a labeller can use the order; `--reference 3` adds `reference.jpg` with three
 person-labelled crops per label (left out of the sheets); `--every` (hours, default 3) thins near-identical hourly stills; `--skip <labeller>` leaves out what
-it already did. **Review labels** shows the proposals by pod and time: select tiles, then A accepts, 1–6 sets a
-label, X marks a crop nobody can tell. Decisions go to `data/labels/` (append-only), and verified labels train
+it already did. **Review labels** shows the proposals by pod and time, six pods a page: arrows move, Space or a click
+selects, then A accepts, 1–6 sets a label, X marks a crop nobody can tell, and U (or ⌘Z) undoes the last batch.
+Decisions go to `data/labels/` (append-only: undo appends a retraction), and verified labels train
 like the unit's own (`--labels-file`); the unit's label wins where both exist. Only models go back to the unit.
 
 A cascade works best: a cheap model labels everything, a stronger one rechecks only what it was unsure of
 (`--recheck <labeller>`: confidence under `--below`, default 0.7, or a label in `--classes`, default
 sprouted, growing and unclear), and you review against both. On the reference unit's 180 human-labelled crops,
 Claude Haiku alone matched 81 %, Sonnet 86 %, and Haiku then Sonnet on Haiku's 86 unsure crops 86 %. Where they
-disagreed (13), Sonnet matched the person 11 times. In **Review labels**, pick the second labeller under
-"vs …": go through **Disagree** first, check the hard classes, look through a page of **Agree**, then accept
+disagreed (13), Sonnet matched the person 11 times. In **Review labels**, pick the second labeller as B,
+"Compared with": go through **Disagree** first, check the hard classes, look through a page of **Agree**, then accept
 all agreed in one go.
 
 It has no login, so it listens on 127.0.0.1 only. `RESEARCH_DATA` moves its data folder. For work

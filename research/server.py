@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from seedypod_training.regions import camera_slots
 
-from . import config, images, jobs, labels, models, pod, store, timeline, trainers
+from . import config, images, jobs, labels, models, pod, review, store, timeline, trainers
 
 WEB = config.ROOT / "web" / "dist"
 
@@ -175,6 +175,44 @@ def post_reviews(body: ReviewBody) -> dict:
 async def import_labels(request: Request, labeller: str) -> dict:
     rows = [json.loads(line) for line in (await request.body()).decode().splitlines() if line.strip()]
     return {"imported": labels.import_candidates(labeller, rows)}
+
+
+# Review labels (#/review): pods paged with every reader's call, trust, batched decisions and undo
+
+
+@app.get("/api/exports/{name}/review/pods")
+def review_pods(name: str, labeller: str, against: str = "", view: str = "all", status: str = "todo", proposed: str = "",
+                differs: bool = False, sure: str = "", start: int = 0, per_page: int = 6, keep: str = "") -> dict:
+    return review.page(name, labeller, against, view, status, proposed, differs, sure, start, per_page,
+                       {k for k in keep.split(",") if k})
+
+
+@app.get("/api/exports/{name}/review/trust")
+def review_trust(name: str, labeller: str) -> dict:
+    return review.trust(name, labels.check_labeller(labeller))
+
+
+class DecisionBody(BaseModel):
+    labeller: str
+    action: str
+    items: list[str] = []
+    state: str | None = None
+    bulk: dict | None = None
+
+
+@app.post("/api/exports/{name}/review/decisions")
+def review_decide(name: str, body: DecisionBody) -> dict:
+    return review.decide(name, body.labeller, body.action, body.items, body.state, body.bulk)
+
+
+class UndoBody(BaseModel):
+    batch: str
+    items: list[str] | None = None
+
+
+@app.post("/api/labels/undo")
+def review_undo(body: UndoBody) -> dict:
+    return {"retracted": labels.undo(body.batch, [review.parse_id(i) for i in body.items] if body.items is not None else None)}
 
 
 # Jobs

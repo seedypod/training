@@ -193,6 +193,92 @@ class Labels(unittest.TestCase):
         self.assertEqual(self.client.post("/api/labels/import?labeller=Bad Name", content=b"").status_code, 400)
 
 
+class ReviewLabels(unittest.TestCase):
+    """The Review page's API: pods paged, trust, batched decisions and undo that only ever appends."""
+
+    client = TestClient(app)
+
+    def _page(self, **params) -> dict:
+        q = {"labeller": "rev-a", "against": "rev-b", **params}
+        r = self.client.get(f"/api/exports/{NAME}/review/pods", params=q)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def _decide(self, **body) -> dict:
+        r = self.client.post(f"/api/exports/{NAME}/review/decisions", json={"labeller": "rev-a", **body})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_review_flow(self):
+        # upper-a pod 4 is labelled seeded on the unit; the other crops aren't labelled.
+        labels.import_candidates("rev-a", [{"captureId": "upper-a", "slot": 4, "label": "empty", "confidence": 0.9},
+                                           {"captureId": "upper-a", "slot": 5, "label": "unclear"},
+                                           {"captureId": "upper-c", "slot": 4, "label": "sprouted", "confidence": 0.5},
+                                           {"captureId": "upper-c", "slot": 6, "label": "growing", "confidence": 0.8}])
+        labels.import_candidates("rev-b", [{"captureId": "upper-a", "slot": 4, "label": "empty"},
+                                           {"captureId": "upper-a", "slot": 5, "label": "empty"},
+                                           {"captureId": "upper-c", "slot": 4, "label": "growing"}])
+        a4, a5, c4, c6 = "upper-a#4", "upper-a#5", "upper-c#4", "upper-c#6"
+        p = self._page(per_page=2)
+        self.assertEqual(p["views"], {"all": 4, "agree": 1, "disagree": 2, "single": 1})
+        self.assertEqual([g["pod"] for g in p["groups"]], [4, 5])
+        self.assertEqual((p["pods"], p["index"], p["next"], p["prev"]), (3, 0, 6, None))
+        pod4 = p["groups"][0]
+        self.assertEqual([t["id"] for t in pod4["items"]], [a4, c4])  # by time within a pod
+        self.assertEqual(pod4["podLabel"]["state"], "seeded")
+        # empty against a seeded label isn't a difference: training reads seeded as empty.
+        self.assertFalse(pod4["items"][0]["differs"])
+        self.assertEqual(p["safe"], 1)
+        self.assertEqual(p["agree"]["todo"], 1)
+        self.assertEqual({(k["a"], k["b"]) for k in p["disagree"]["kinds"]}, {("unclear", "empty"), ("sprouted", "growing")})
+        last = self._page(per_page=2, start=6)
+        self.assertEqual(([g["pod"] for g in last["groups"]], last["prev"], last["next"]), ([6], 4, None))
+        self.assertEqual(self._page(view="disagree")["total"], 2)
+        self.assertEqual(self.client.get(f"/api/exports/{NAME}/review/pods", params={"labeller": "rev-a", "view": "agree"}).status_code, 400)
+
+        t = self.client.get(f"/api/exports/{NAME}/review/trust?labeller=rev-a").json()
+        self.assertEqual((t["total"], t["gold"]["crops"], t["gold"]["matrix"]), (4, 1, {"empty": {"empty": 1}}))
+        self.assertEqual(t["gold"]["sure"], {"n": 1, "right": 1, "rate": 1.0})
+        self.assertIsNone(self.client.get(f"/api/exports/{NAME}/review/trust?labeller=rev-b").json()["gold"]["sure"]["rate"])
+
+        # The suggested bulk accept takes the sure, agreeing empty; one undo takes it back.
+        safe = self._decide(action="accept", bulk={"kind": "safe"})
+        self.assertEqual((safe["written"], safe["ids"]), (1, [a4]))
+        self.assertEqual(self.client.post("/api/labels/undo", json={"batch": safe["batch"]}).json(), {"retracted": 1})
+
+        # A on a mixed selection never writes unclear: it's skipped and reported back.
+        acc = self._decide(action="accept", items=[a4, a5])
+        self.assertEqual((acc["written"], acc["skipped"]), (1, [a5]))
+        setc = self._decide(action="set", state="growing", items=[c4])
+        cant = self._decide(action="cant_tell", items=[c6])
+        p = self._page(keep=a4)
+        self.assertEqual(p["progress"], {"total": 4, "reviewed": 3, "accepted": 1, "changed": 1, "cantTell": 1})
+        self.assertIn(a4, [t["id"] for g in p["groups"] for t in g["items"]])  # kept while its page is open
+        self.assertNotIn(c4, [t["id"] for g in self._page()["groups"] for t in g["items"]])
+        mine = {(v["captureId"], v["slot"]): v["label"] for v in labels.verified()}
+        self.assertEqual((mine[("upper-a", 4)], mine[("upper-c", 4)]), ("empty", "growing"))
+        self.assertNotIn(("upper-a", 5), mine)
+
+        # Undo appends a retraction: the log only grows, and verified.jsonl follows what still counts.
+        log = config.DATA / "labels" / "reviews.jsonl"
+        before = log.read_text()
+        self.assertEqual(self.client.post("/api/labels/undo", json={"batch": cant["batch"]}).json(), {"retracted": 1})
+        self.assertEqual(self.client.post("/api/labels/undo", json={"batch": setc["batch"], "items": [c4]}).json(), {"retracted": 1})
+        after = log.read_text()
+        self.assertTrue(after.startswith(before))
+        self.assertEqual([json.loads(line).get("retracts") for line in after[len(before):].splitlines()], [cant["batch"], setc["batch"]])
+        self.assertNotIn(("upper-c", 4), {(v["captureId"], v["slot"]) for v in labels.verified()})
+        self.assertEqual(self.client.post("/api/labels/undo", json={"batch": cant["batch"]}).status_code, 404)
+        # Undoing a later decision brings back the one before it.
+        again = self._decide(action="set", state="sprouted", items=[a4])
+        self.client.post("/api/labels/undo", json={"batch": again["batch"]})
+        self.assertEqual(labels.reviews()[("upper-a", 4)]["label"], "empty")
+        self.assertEqual(self._page(status="done")["progress"]["reviewed"], 1)
+        post = lambda body: self.client.post(f"/api/exports/{NAME}/review/decisions", json={"labeller": "rev-a", **body})  # noqa: E731
+        self.assertEqual(post({"action": "set", "state": "huge", "items": [a4]}).status_code, 400)
+        self.assertEqual(post({"action": "accept", "items": ["nope#4"]}).status_code, 404)
+
+
 class Trainers(unittest.TestCase):
     def test_form_comes_from_the_parser(self):
         t = trainers.TRAINERS["pod-state"]
