@@ -183,6 +183,83 @@ export type Timeline = {
 
 export type Settings = { pod: string, ssh: string, remoteCaptures: string, images: string, days: number, data: string }
 
+// Review labels (research/review.py). A labeller is A; an optional second one, B, is what A is compared with.
+export type Labeller = { name: string, candidates: number, reviewed: number }
+export type ReviewView = 'all' | 'agree' | 'disagree' | 'single'
+export type ReviewDecision = { decision: 'accepted' | 'corrected' | 'unclear', label: string | null, labeller: string | null, at: string, batch: string | null }
+export type ReviewItem = {
+  id: string
+  captureId: string
+  slot: number
+  camera: string
+  ts: string
+  plant: string | null
+  sown: string | null
+  day: number | null
+  proposal: string
+  confidence: number | null
+  note: string | null
+  other: { label: string, confidence: number | null } | null
+  view: ReviewView
+  podLabel: { state: string, at: string, source: string | null } | null
+  differs: boolean
+  unit: { state: string, p: number | null } | null
+  local: { state: string, p: number } | null
+  cover: number | null
+  decision: ReviewDecision | null
+}
+export type ReviewGroup = {
+  pod: number
+  camera: string
+  plant: string | null
+  sown: string | null
+  podLabel: { state: string, at: string } | null
+  n: number
+  differs: number
+  minGapHours: number | null
+  items: ReviewItem[]
+}
+export type ReviewProgress = { total: number, reviewed: number, accepted: number, changed: number, cantTell: number }
+export type ReviewPage = {
+  labeller: string
+  against: string | null
+  model: { id: string, revision: string, version: number, cached: boolean } | null
+  views: Partial<Record<ReviewView, number>>
+  counts: Record<string, number>
+  differs: number
+  sure: { hi: number, lo: number }
+  progress: ReviewProgress
+  agree: { total: number, todo: number, reviewed: number, bothUnclear: number, byClass: Record<string, number>, safe: number } | null
+  disagree: { total: number, todo: number, kinds: { a: string, b: string, n: number }[] } | null
+  safe: number
+  total: number
+  pods: number
+  // Pages start at a pod: `index` is the first pod's position, `next` / `prev` the pod the next / previous page starts at.
+  index: number
+  perPage: number
+  next: number | null
+  prev: number | null
+  groups: ReviewGroup[]
+}
+export type Trust = {
+  labeller: string
+  total: number
+  reviewed: number
+  counts: Record<string, number>
+  gold: null | {
+    crops: number
+    unclear: number
+    exact: number | null
+    called: number | null
+    modelClasses: number | null
+    recall: Record<string, { found: number, of: number }>
+    classes: string[]
+    matrix: Record<string, Record<string, number>>
+    sure: { n: number, right: number, rate: number | null }
+  }
+}
+export type DecisionResult = { batch: string | null, written: number, ids: string[], skipped: string[] }
+
 export class ApiError extends Error {}
 
 async function request<T>(method: string, path: string, body?: unknown, raw?: BodyInit): Promise<T> {

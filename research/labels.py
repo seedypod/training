@@ -5,8 +5,10 @@ Under `data/labels/`:
 - `candidates/<labeller>.jsonl`: one proposed label per pod crop, `{captureId, slot, label, confidence?, note?, at}`.
   A labeller is anything that names pods: a vision model run from Claude Code over contact sheets
   (`python -m research.sheets`), the API, or a person. The newest row per crop wins.
-- `reviews.jsonl`: append-only decisions from Research's Review page, `{captureId, slot, decision, label, labeller, at}`,
-  where `decision` is `accepted`, `corrected` or `unclear` (nobody can tell; no label). The newest per crop wins.
+- `reviews.jsonl`: append-only decisions from Research's Review page, `{captureId, slot, decision, label, labeller, at,
+  batch}`, where `decision` is `accepted`, `corrected` or `unclear` (nobody can tell; no label). The newest per crop
+  wins. Undo appends `{retracts: batch, items?, at}`: that batch's decisions (or just those crops) stop counting, so
+  the decision before them, if any, counts again. Nothing is ever deleted or rewritten.
 - `verified.jsonl`: rewritten after every review, the reviewed labels training reads with `--labels-file`.
 
 The unit's own labels stay on the unit and in its exports; where both exist, training takes the unit's.
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import secrets
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -57,8 +60,27 @@ def candidates(labeller: str) -> dict[tuple[str, int], dict]:
     return _latest(_jsonl(_dir() / "candidates" / f"{check_labeller(labeller)}.jsonl"))
 
 
+def _effective(rows: list[dict]) -> dict[tuple[str, int], dict]:
+    """The newest decision per crop that no retraction has taken back."""
+    whole: set[str] = set()
+    some: set[tuple[str, str, int]] = set()
+    for r in rows:
+        if "retracts" in r:
+            if r.get("items"):
+                some |= {(r["retracts"], c, int(s)) for c, s in r["items"]}
+            else:
+                whole.add(r["retracts"])
+    out = {}
+    for r in rows:
+        b = r.get("batch")
+        if "retracts" in r or (b and (b in whole or (b, r["captureId"], int(r["slot"])) in some)):
+            continue
+        out[(r["captureId"], int(r["slot"]))] = r
+    return out
+
+
 def reviews() -> dict[tuple[str, int], dict]:
-    return _latest(_jsonl(_dir() / "reviews.jsonl"))
+    return _effective(_jsonl(_dir() / "reviews.jsonl"))
 
 
 def verified() -> list[dict]:
@@ -104,8 +126,41 @@ def import_candidates(labeller: str, rows: list[dict]) -> int:
     return len(clean)
 
 
-def review(items: list[dict]) -> int:
-    """Record decisions, then rewrite verified.jsonl from the newest decision per crop."""
+def new_batch() -> str:
+    return f"b-{datetime.now(UTC):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
+
+
+def _append(rows: list[dict]) -> None:
+    """Append to the review log, then rewrite verified.jsonl from what now counts. Call with `_lock` held."""
+    d = _dir()
+    d.mkdir(parents=True, exist_ok=True)
+    with (d / "reviews.jsonl").open("a") as f:
+        for row in rows:
+            f.write(json.dumps(row) + "\n")
+    final = [r for r in reviews().values() if r["label"]]
+    tmp = d / "verified.tmp"
+    tmp.write_text("".join(json.dumps({"captureId": r["captureId"], "slot": r["slot"], "label": r["label"],
+                                       "source": f"verified:{r.get('labeller') or 'research'}"}) + "\n" for r in final))
+    tmp.replace(d / "verified.jsonl")
+
+
+def undo(batch: str, items: list[tuple[str, int]] | None = None) -> int:
+    """Take back a batch (or some of its crops) by appending a retraction. Returns how many decisions stopped counting."""
+    with _lock:
+        wanted = set(items) if items is not None else None
+        hit = [k for k, r in reviews().items() if r.get("batch") == batch and (wanted is None or k in wanted)]
+        if not hit:
+            raise KeyError(batch)
+        row: dict = {"retracts": batch, "at": _now()}
+        if wanted is not None:
+            row["items"] = [[c, s] for c, s in hit]
+        _append([row])
+    return len(hit)
+
+
+def review(items: list[dict], batch: str | None = None) -> int:
+    """Record decisions as one batch (one undo), then rewrite verified.jsonl from the newest decision per crop."""
+    batch = batch or new_batch()
     rows = []
     for i, it in enumerate(items):
         decision = it.get("decision")
@@ -117,18 +172,9 @@ def review(items: list[dict]) -> int:
         if not it.get("captureId") or not isinstance(it.get("slot"), int):
             raise ValueError(f"item {i + 1}: needs a captureId and a slot")
         rows.append({"captureId": it["captureId"], "slot": it["slot"], "decision": decision, "label": label,
-                     "labeller": it.get("labeller"), "at": _now()})
-    d = _dir()
-    d.mkdir(parents=True, exist_ok=True)
+                     "labeller": it.get("labeller"), "at": _now(), "batch": batch})
     with _lock:
-        with (d / "reviews.jsonl").open("a") as f:
-            for row in rows:
-                f.write(json.dumps(row) + "\n")
-        final = [r for r in reviews().values() if r["label"]]
-        tmp = d / "verified.tmp"
-        tmp.write_text("".join(json.dumps({"captureId": r["captureId"], "slot": r["slot"], "label": r["label"],
-                                           "source": f"verified:{r.get('labeller') or 'research'}"}) + "\n" for r in final))
-        tmp.replace(d / "verified.jsonl")
+        _append(rows)
     return len(rows)
 
 
