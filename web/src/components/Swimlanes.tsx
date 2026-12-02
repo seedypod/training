@@ -9,15 +9,15 @@ import { StateChip, stateColor } from './ui'
 export type Cell = [number, number | null, number | null] | null
 export type Lane = { key: string, label: string, sub?: string, ts: number[], ids: string[], cells: Cell[], sparse?: boolean, marks?: Cell[], gaps?: Gap[] }
 
-const MAX_GAP = 3 * 3600_000
+export const MAX_GAP = 3 * 3600_000
 const LABEL_W = 150
 const LANE_H = 18
 const GAP = 6
 
 // Opacity by confidence (doc §2): ≥ .8 full, ≥ .65 .72, ≥ .5 .48, else .3.
-const bin = (conf: number | null) => (conf === null || conf >= 0.8 ? 1 : conf >= 0.65 ? 0.72 : conf >= 0.5 ? 0.48 : 0.3)
+export const bin = (conf: number | null) => (conf === null || conf >= 0.8 ? 1 : conf >= 0.65 ? 0.72 : conf >= 0.5 ? 0.48 : 0.3)
 
-function nearest(ts: number[], t: number): number {
+export function nearest(ts: number[], t: number): number {
   let lo = 0
   let hi = ts.length - 1
   while (hi - lo > 1) {

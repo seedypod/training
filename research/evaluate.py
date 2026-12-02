@@ -18,7 +18,7 @@ from seedypod_training.evaluate import rule_class
 from seedypod_training.model import logits_hwc
 from seedypod_training.weak_labels import DARK, cover_of, weak_label
 
-from . import labels, models, store
+from . import labels, models, store, timeline
 
 BATCH = 512
 
@@ -57,6 +57,9 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
                "weak": None if w.reason == "human" else w.label, "reason": w.reason,
                "cover": cover, "rules": rule_class(cover),
                "device": {a: d["state"] for a, d in data.device.get((crop.capture_id, crop.slot), {}).items()},
+               # The unit's own confidence in its call, for Evaluate's reliability diagram.
+               "deviceConf": {a: d["confidence"] for a, d in data.device.get((crop.capture_id, crop.slot), {}).items()
+                              if d.get("confidence") is not None},
                "models": {}}
         rows.append(row)
         if loaded:
@@ -69,7 +72,8 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
     meta = {mid: {"revision": by_id[mid]["revision"], "version": by_id[mid]["version"], "trainedAt": by_id[mid]["trainedAt"],
                   "window": ((by_id[mid].get("training") or {}).get("data") or {}).get("window")} for mid in model_ids}
     classes = next(iter(loaded.values()))[2]["classes"] if loaded else []
-    doc = {"export": export_name, "models": meta, "classes": classes, "dark": dark, "rows": rows}
+    doc = {"export": export_name, "models": meta, "classes": classes, "dark": dark, "rows": rows,
+           "deviceRevisions": timeline.device_revisions(data)}
     (out / "eval.json").write_text(json.dumps(doc, separators=(",", ":")))
     print(f"wrote {len(rows)} crops from {len(stills)} stills ({dark} dark crops skipped) in {time.time() - t0:.0f} s", flush=True)
     return doc
