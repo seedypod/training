@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from seedypod_training.regions import camera_slots
 
-from . import config, images, jobs, models, pod, store, timeline, trainers
+from . import config, images, jobs, labels, models, pod, store, timeline, trainers
 
 WEB = config.ROOT / "web" / "dist"
 
@@ -146,6 +146,35 @@ def pod_crop(name: str, cid: str, slot: int, size: int = 160) -> Response:
     width, height = images.size(path)
     return Response(images.crop(path, data.rect(cap, slot, width, height), max(16, min(size, 640))),
                     media_type="image/jpeg", headers=IMMUTABLE)
+
+
+# Labels kept here: a labeller's candidates, reviewed into verified labels
+
+
+@app.get("/api/labels/labellers")
+def list_labellers() -> list[dict]:
+    return labels.labellers()
+
+
+@app.get("/api/exports/{name}/review")
+def review_queue(name: str, labeller: str, status: str = "pending", label: str = "", slot: int | None = None,
+                 offset: int = 0, limit: int = 120) -> dict:
+    return labels.queue(name, labeller, status, label, slot, max(0, offset), max(1, min(limit, 500)))
+
+
+class ReviewBody(BaseModel):
+    items: list[dict]
+
+
+@app.post("/api/labels/reviews")
+def post_reviews(body: ReviewBody) -> dict:
+    return {"saved": labels.review(body.items)}
+
+
+@app.post("/api/labels/import")
+async def import_labels(request: Request, labeller: str) -> dict:
+    rows = [json.loads(line) for line in (await request.body()).decode().splitlines() if line.strip()]
+    return {"imported": labels.import_candidates(labeller, rows)}
 
 
 # Jobs

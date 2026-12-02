@@ -18,7 +18,7 @@ from seedypod_training.preprocess import Rect, crop_input, crop_window
 from seedypod_training.regions import camera_slots
 from seedypod_training.weak_labels import DARK
 
-from . import config, images, models, store
+from . import config, images, labels, models, store
 
 _lock = threading.Lock()
 # The unit captures about hourly; longer than this without any still (lit or dark) means it wasn't capturing.
@@ -85,6 +85,9 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
     data = store.load(name)
     meta = {m["id"]: m for m in models.list_models()}
     readers = [{"key": "label", "label": "Human label"}]
+    kept = {(r["captureId"], r["slot"]): r["label"] for r in labels.verified()}
+    if kept:
+        readers.append({"key": "verified", "label": "Verified here"})
     readers += [{"key": f"device:{a}", "label": f"Unit {a}"} for a in data.device_analyzers]
     readers += [{"key": f"model:{m}", "label": f"{meta[m]['revision']} v{meta[m]['version']}"} for m in model_ids]
     readers.append({"key": "rules", "label": "Leaf cover rules"})
@@ -104,6 +107,8 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
                 key = (cap["id"], slot)
                 label = data.labels.get(key)
                 rows["label"].append(_cell(label["label"]) if label else None)
+                if kept:
+                    rows["verified"].append(_cell(kept.get(key)))
                 for a in data.device_analyzers:
                     d = data.device.get(key, {}).get(a)
                     p = (d or {}).get("probabilities") or {}

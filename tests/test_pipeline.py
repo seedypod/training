@@ -152,6 +152,18 @@ class Dataset(unittest.TestCase):
             self.assertEqual(crops[("upper-d", 1)].label, "empty")
             self.assertEqual(crops[("upper-a", 1)].window.shape, (120, 160, 3))  # the export's own photo still wins
 
+    def test_labels_kept_off_the_unit(self):
+        unit = {"captureId": "upper-a", "ts": "2026-11-01T12:00:00.000Z", "camera": "upper", "slot": 4, "label": "ready",
+                "region": None, "box": None}
+        with tempfile.TemporaryDirectory() as d:
+            ex = Export.load(_export(Path(d), [unit]))
+            added = ex.add_labels([{"captureId": "upper-a", "slot": 4, "label": "empty"},  # the unit's label wins
+                                   {"captureId": "upper-c", "slot": 5, "label": "sprouted"},
+                                   {"captureId": "nope", "slot": 1, "label": "growing"}])
+            self.assertEqual(added, 1)
+            crops = {(c.capture_id, c.slot): c.label for c in iter_crops(ex)}
+            self.assertEqual((crops[("upper-a", 4)], crops[("upper-c", 5)]), ("ready", "sprouted"))
+
     def test_unpacks_a_tar(self):
         with tempfile.TemporaryDirectory() as d:
             folder = _export(Path(d) / "src")

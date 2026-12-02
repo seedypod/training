@@ -23,7 +23,7 @@ export function lanesFor(tl: Timeline, slot: number): Lane[] {
   if (!cam || !rows) return []
   const ts = cam.ts.map(Date.parse)
   const gaps = gapsOf(tl, slot)
-  return tl.readers.map(r => ({ key: r.key, label: r.label, ts, ids: cam.ids, cells: rows[r.key], sparse: r.key === 'label', gaps }))
+  return tl.readers.map(r => ({ key: r.key, label: r.label, ts, ids: cam.ids, cells: rows[r.key], sparse: r.key === 'label' || r.key === 'verified', gaps }))
 }
 
 export function gapsOf(tl: Timeline, slot: number): Gap[] {

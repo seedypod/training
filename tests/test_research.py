@@ -22,7 +22,7 @@ os.environ["RESEARCH_DATA"] = _tmp.name
 from fastapi.testclient import TestClient  # noqa: E402
 from test_pipeline import _export  # noqa: E402
 
-from research import config, evaluate, jobs, trainers  # noqa: E402
+from research import config, evaluate, jobs, labels, sheets, trainers  # noqa: E402
 from research.server import app  # noqa: E402
 from seedypod_training.model import PodStateNet, to_file  # noqa: E402
 from seedypod_training.preprocess import ModelInput  # noqa: E402
@@ -104,6 +104,41 @@ class Api(unittest.TestCase):
         self.assertEqual(len(lane[f"model:{m['id']}"][0]), 3)
         self.assertEqual(lane["rules"], [[0, None, None], [0, None, None]])
         self.assertEqual(self.client.get(f"/api/exports/{NAME}/timeline?slots=31").status_code, 404)
+
+
+class Labels(unittest.TestCase):
+    client = TestClient(app)
+
+    def test_sheets_import_review_and_train(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "sheets"
+            picks = sheets.select(NAME, 0, planted_only=False, gold=False, skip=None)
+            self.assertEqual(len(picks), 30)  # two lit stills with photos x 15 pods
+            m = sheets.render(NAME, picks, out, per=16)
+            self.assertEqual(sorted(m["sheets"]), ["sheet-0001", "sheet-0002"])
+            self.assertTrue((out / "sheet-0001.jpg").exists() and (out / "INSTRUCTIONS.md").exists())
+            rows = labels.from_sheets(out, [{"sheet": "sheet-0001", "index": 1, "label": "Sprouted", "confidence": 0.7},
+                                            {"sheet": "sheet-0001", "index": 2, "label": "unclear"}])
+            with self.assertRaises(ValueError):
+                labels.from_sheets(out, [{"sheet": "sheet-0009", "index": 1, "label": "empty"}])
+        self.assertEqual(labels.import_candidates("test-labeller", rows), 2)
+        with self.assertRaises(ValueError):
+            labels.import_candidates("test-labeller", [{"captureId": "upper-a", "slot": 1, "label": "huge"}])
+        q = self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller").json()
+        self.assertEqual((q["total"], q["counts"]), (2, {"sprouted": 1, "unclear": 1}))
+        first = q["rows"][0]
+        r = self.client.post("/api/labels/reviews", json={"items": [
+            {"captureId": first["captureId"], "slot": first["slot"], "decision": "corrected", "label": "growing", "labeller": "test-labeller"},
+            {"captureId": q["rows"][1]["captureId"], "slot": q["rows"][1]["slot"], "decision": "unclear", "label": None}]})
+        self.assertEqual(r.json(), {"saved": 2})
+        self.assertEqual(self.client.get(f"/api/exports/{NAME}/review?labeller=test-labeller").json()["total"], 0)
+        self.assertEqual([v["label"] for v in labels.verified()], ["growing"])  # unclear verifies nothing
+        bad = {"items": [{"captureId": "x", "slot": 1, "decision": "maybe"}]}
+        self.assertEqual(self.client.post("/api/labels/reviews", json=bad).status_code, 400)
+        argv = trainers.argv(trainers.TRAINERS["pod-state"], NAME, {})
+        self.assertEqual(argv[argv.index("--labels-file") + 1], str(labels.verified_path()))
+        self.assertEqual(self.client.get("/api/labels/labellers").json(), [{"name": "test-labeller", "candidates": 2, "reviewed": 2}])
+        self.assertEqual(self.client.post("/api/labels/import?labeller=Bad Name", content=b"").status_code, 400)
 
 
 class Trainers(unittest.TestCase):

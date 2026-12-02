@@ -15,7 +15,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .dataset import Export, PodCrop, extract, iter_crops
+from .dataset import Export, PodCrop, _jsonl, extract, iter_crops
 from .evaluate import rule_class, scores
 from .model import CLASSES, PodStateNet, logits_hwc, to_file, write_file
 from .preprocess import ModelInput, Rect, crop_input
@@ -94,6 +94,9 @@ def train(args: argparse.Namespace) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     source = fetch(args.pod, args.days, work) if args.pod else args.export
     export = load(source, work, args.regions, args.images)
+    extra = export.add_labels(_jsonl(args.labels_file)) if args.labels_file else 0
+    if args.labels_file:
+        print(f"labels from {args.labels_file}: {extra} added (the unit's own labels win where both exist)")
     labelled, reasons = label_all(export)
     real = Counter(lbl for _, lbl in labelled)
     synthetic = [c for c in CLASSES if c != "empty" and real[c] < MIN_REAL] if args.synthetic else []
@@ -131,7 +134,7 @@ def train(args: argparse.Namespace) -> dict:
     report["data"] = {
         "captures": len({c.capture_id for c, _ in labelled}),
         "window": [min(c.ts for c, _ in labelled), max(c.ts for c, _ in labelled)] if labelled else None,
-        "labels": {"real": dict(real), "skipped": dict(reasons)},
+        "labels": {"real": dict(real), "skipped": dict(reasons), "offUnit": extra},
         "synthetic": synthetic,
         "holdout": args.holdout,
     }
@@ -174,6 +177,7 @@ def parser() -> argparse.ArgumentParser:
     src.add_argument("--pod", help="Unit address (host[:port]); downloads an export with photos (read-only)")
     ap.add_argument("--days", type=int, default=30, help="With --pod: how many days to export")
     ap.add_argument("--images", type=Path, help="Folder of <captureId>.jpg for an export made without photos (e.g. an rsync of the unit's captures)")
+    ap.add_argument("--labels-file", type=Path, help="More labels as JSONL {captureId, slot, label}, e.g. Research's data/labels/verified.jsonl")
     ap.add_argument("--regions", type=Path, help="Pod boxes (regions.json or GET /api/vision/regions) for exports without them")
     ap.add_argument("--out", type=Path, default=Path("data/run"), help="Writes pod-state.json and report.json here")
     ap.add_argument("--version", type=int, default=1, help="Analyser version core stores results under")
