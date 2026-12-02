@@ -119,8 +119,8 @@ def export_labels(name: str) -> list[dict]:
 
 
 @app.get("/api/exports/{name}/telemetry")
-def export_telemetry(name: str) -> dict:
-    return store.telemetry(name)
+def export_telemetry(name: str, since: str | None = None) -> dict:
+    return store.telemetry(name, since=since or None)
 
 
 IMMUTABLE = {"Cache-Control": "public, max-age=86400"}

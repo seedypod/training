@@ -225,7 +225,19 @@ export const paths = {
   labels: (exp: string) => `/api/exports/${e(exp)}/labels`,
   timeline: (exp: string, models: string[], slots: number[] = []) =>
     `/api/exports/${e(exp)}/timeline?models=${models.map(e).join(',')}${slots.length ? `&slots=${slots.join(',')}` : ''}`,
-  telemetry: (exp: string) => `/api/exports/${e(exp)}/telemetry`,
+  telemetry: (exp: string, since?: string) => `/api/exports/${e(exp)}/telemetry${since ? `?since=${e(since)}` : ''}`,
   job: (id: string) => `/api/jobs/${e(id)}`,
   jobFile: (id: string, name: string) => `/api/jobs/${e(id)}/files/${name}`,
 }
+
+// Overview additions: each pod's leaf cover in its camera's newest lit still, stretches with no stills, and the
+// ranked findings for "Needs attention".
+export type PodStatus = Pod & { cover: number | null, coverState: string | null, coverAt: string | null, coverStill: string | null }
+export type Attention = { kind: string, tone: 'bad' | 'warn', title: string, detail: string, page: string, params?: Record<string, string | number> }
+export type OverviewMore = Omit<Overview, 'pods'> & { pods: PodStatus[], gaps: [string, string][], attention: Attention[] }
+
+// Labels add why a label can't be right given when its pod was sown, when that's so.
+export type LabelRowMore = LabelRow & { sowingConflict: string | null }
+
+// Telemetry buckets with their reading count: [t (s), mean, min, max, readings]; `bucket` is the bucket width in s.
+export type TelemetryBuckets = Record<string, { n: number, bucket: number, points: [number, number, number, number, number][] }>

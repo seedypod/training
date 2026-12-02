@@ -56,7 +56,7 @@ export function HatchSwatch() {
   )
 }
 
-export function Legend({ items, gaps }: { items: { label: string, color: string, dash?: boolean }[], gaps?: boolean }) {
+export function Legend({ items, gaps, children }: { items: { label: string, color: string, dash?: boolean }[], gaps?: boolean, children?: ReactNode }) {
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-2">
       {items.map(i => (
@@ -66,6 +66,7 @@ export function Legend({ items, gaps }: { items: { label: string, color: string,
         </span>
       ))}
       {gaps && <HatchSwatch />}
+      {children}
     </div>
   )
 }
@@ -80,9 +81,10 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 }
 
 // `dash`: a reference line (a diagonal, the rules) drawn dashed, never a gap.
-export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null }[] }
+// `band`: shade each point's lo–hi range behind the line (e.g. a bucket's min–max around its mean).
+export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
 
-export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick, gaps = [] }: {
+export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick, gaps = [], extra, legend = true }: {
   series: Series[]
   gaps?: Gap[]
   height?: number
@@ -91,13 +93,17 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
   formatX: (x: number) => string
   formatY: (y: number) => string
   onPick?: (x: number) => void
+  // More lines for the hover tooltip at x (e.g. a bucket's span and reading count).
+  extra?: (x: number) => ReactNode
+  // False when the page shows one legend for a set of small multiples.
+  legend?: boolean
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
   const hatch = usePatternId()
   const pad = { l: 48, r: 12, t: 8, b: 22 }
   const xs = series.flatMap(s => s.points.map(p => p.x))
-  const ys = series.flatMap(s => s.points.map(p => p.y).filter((y): y is number => y !== null))
+  const ys = series.flatMap(s => s.points.flatMap(p => p.y === null ? [] : s.band ? [p.y, p.lo ?? p.y, p.hi ?? p.y] : [p.y]))
   const x0 = Math.min(...xs)
   const x1 = Math.max(...xs)
   const lo = yMin ?? Math.min(...ys)
@@ -110,10 +116,10 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
   if (!xs.length) return <div className="py-6 text-sm text-fg-3">No data</div>
 
   // A gap far longer than the usual step (a night, a missing day) breaks the line instead of drawing across it.
-  const paths = series.map((s) => {
+  const runs = series.map((s) => {
     const steps = s.points.slice(1).map((p, i) => p.x - s.points[i].x).sort((a, b) => a - b)
     const limit = (steps[Math.floor(steps.length / 2)] ?? 0) * 6
-    let d = ''
+    const out: Series['points'][] = []
     let pen = false
     let prev = -Infinity
     for (const p of s.points) {
@@ -122,12 +128,19 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         continue
       }
       if (limit && p.x - prev > limit) pen = false
-      d += `${pen ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`
+      if (!pen) out.push([])
+      out[out.length - 1].push(p)
       pen = true
       prev = p.x
     }
-    return d
+    return out
   })
+  const pt = (x: number, y: number) => `${sx(x).toFixed(1)},${sy(y).toFixed(1)}`
+  const paths = runs.map(rs => rs.map(r => r.map((p, i) => `${i ? 'L' : 'M'}${pt(p.x, p.y!)}`).join('')).join(''))
+  // The band breaks where the line does: one closed shape per run, highs forward and lows back.
+  const bands = runs.map((rs, i) => series[i].band
+    ? rs.map(r => `M${r.map(p => pt(p.x, p.hi ?? p.y!)).join('L')}L${[...r].reverse().map(p => pt(p.x, p.lo ?? p.y!)).join('L')}Z`).join('')
+    : '')
   const nearest = (px: number) => {
     const x = x0 + ((px - pad.l) / (width - pad.l - pad.r)) * (x1 - x0)
     let best = allX[0]
@@ -138,7 +151,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
 
   return (
     <div ref={ref} className="relative">
-      {(series.length > 1 || gaps.length > 0) && <Legend items={series.length > 1 ? series : []} gaps={gaps.length > 0} />}
+      {legend && (series.length > 1 || gaps.length > 0) && <Legend items={series.length > 1 ? series : []} gaps={gaps.length > 0} />}
       <svg
         width={width}
         height={height}
@@ -163,6 +176,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         {xt.map(t => (
           <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{formatX(t)}</text>
         ))}
+        {bands.map((d, i) => d && <path key={`band-${series[i].label}`} d={d} fill={series[i].color} opacity={0.2} />)}
         {/* The first series draws last, so it stays on top where lines overlap. */}
         {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
           <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dash ? '5 4' : undefined} />
@@ -183,23 +197,31 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
           {series.map((s) => {
             const p = s.points.find(q => q.x === hover)
             return (
-              <div key={s.label} className="flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 text-fg-2">
-                  <span className="h-0.5 w-2.5" style={{ background: s.color }} />
-                  {s.label}
-                </span>
-                <span className="tabular text-fg">{p && p.y !== null ? formatY(p.y) : '–'}</span>
+              <div key={s.label}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="inline-flex items-center gap-1.5 text-fg-2">
+                    <span className="h-0.5 w-2.5" style={{ background: s.color }} />
+                    {s.label}
+                  </span>
+                  <span className="tabular text-fg">{p && p.y !== null ? formatY(p.y) : '–'}</span>
+                </div>
+                {s.band && p && p.y !== null && (
+                  <div className="tabular text-fg-3">low {formatY(p.lo ?? p.y)} · high {formatY(p.hi ?? p.y)}</div>
+                )}
               </div>
             )
           })}
+          {extra?.(hover)}
         </Tooltip>
       )}
     </div>
   )
 }
 
+// The first key stacks at the bottom. `partial`: a day still under way, drawn faint with a dashed outline. `note`: an
+// anomaly worth a line in the tooltip (a gap, a camera that fell behind), marked with a dot above the bar.
 export function StackedBars({ data, keys, height = 180 }: {
-  data: { label: string, values: Record<string, number> }[]
+  data: { label: string, values: Record<string, number>, partial?: boolean, note?: string }[]
   keys: { key: string, label: string, color: string }[]
   height?: number
 }) {
@@ -215,7 +237,20 @@ export function StackedBars({ data, keys, height = 180 }: {
   const every = Math.ceil(data.length / Math.max(1, Math.floor(width / 70)))
   return (
     <div ref={ref} className="relative">
-      <Legend items={keys} gaps={totals.some(t => t === 0)} />
+      <Legend items={keys} gaps={totals.some(t => t === 0)}>
+        {data.some(d => d.partial) && (
+          <span className="inline-flex items-center gap-1.5 text-fg-3">
+            <span className="h-2.5 w-3 rounded-[2px] border border-dashed border-fg-2" />
+            day not over
+          </span>
+        )}
+        {data.some(d => d.note) && (
+          <span className="inline-flex items-center gap-1.5 text-fg-3">
+            <span className="size-1.5 rounded-full bg-warn" />
+            worth a look (hover)
+          </span>
+        )}
+      </Legend>
       <svg width={width} height={height} onMouseLeave={() => setHover(null)} role="img">
         <Hatch id={hatch} />
         {ticks(0, max).map(t => (
@@ -248,10 +283,14 @@ export function StackedBars({ data, keys, height = 180 }: {
                     height={Math.max(0, h - (top ? 0 : 2))}
                     rx={top ? Math.min(4, bw / 2) : 0}
                     fill={k.color}
-                    opacity={hover === null || hover === i ? 1 : 0.55}
+                    opacity={(hover === null || hover === i ? 1 : 0.55) * (d.partial ? 0.45 : 1)}
                   />
                 )
               })}
+              {d.partial && totals[i] > 0 && (
+                <rect x={x - 0.5} y={height - pad.b - sy(totals[i]) - 0.5} width={bw + 1} height={sy(totals[i]) + 1} rx={Math.min(4, bw / 2)} fill="none" stroke="var(--t2)" strokeDasharray="3 2" />
+              )}
+              {d.note && totals[i] > 0 && <circle cx={x + bw / 2} cy={height - pad.b - sy(totals[i]) - 6} r={2.5} fill="var(--warn)" />}
               {i % every === 0 && <text x={x + bw / 2} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--t3)">{d.label}</text>}
             </g>
           )
@@ -259,7 +298,10 @@ export function StackedBars({ data, keys, height = 180 }: {
       </svg>
       {hover !== null && (
         <Tooltip x={pad.l + hover * band + band / 2} y={pad.t} width={width}>
-          <div className="mb-1 text-fg-2">{data[hover].label}</div>
+          <div className="mb-1 text-fg-2">
+            {data[hover].label}
+            {data[hover].partial && <span className="text-fg-3"> · so far</span>}
+          </div>
           {totals[hover] === 0 && <div className="text-fg-3">No stills: the unit wasn't capturing</div>}
           {keys.map(k => (
             <div key={k.key} className="flex justify-between gap-3">
@@ -267,6 +309,7 @@ export function StackedBars({ data, keys, height = 180 }: {
               <span className="tabular">{data[hover].values[k.key] ?? 0}</span>
             </div>
           ))}
+          {data[hover].note && <div className="mt-1 max-w-48 text-warn">{data[hover].note}</div>}
         </Tooltip>
       )}
     </div>
