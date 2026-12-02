@@ -134,6 +134,8 @@ def train(args: argparse.Namespace) -> dict:
     report["data"] = {
         "captures": len({c.capture_id for c, _ in labelled}),
         "window": [min(c.ts for c, _ in labelled), max(c.ts for c, _ in labelled)] if labelled else None,
+        # The newest still it learned from: everything later is the held-out set, so a backtest starts here.
+        "trainedThrough": max(c.ts for c, _ in tr) if tr else None,
         "labels": {"real": dict(real), "skipped": dict(reasons), "offUnit": extra},
         "synthetic": synthetic,
         "holdout": args.holdout,

@@ -69,8 +69,9 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
     if batch:
         score()
     by_id = {m["id"]: m for m in models.list_models()}
+    data_of = {mid: (by_id[mid].get("training") or {}).get("data") or {} for mid in model_ids}
     meta = {mid: {"revision": by_id[mid]["revision"], "version": by_id[mid]["version"], "trainedAt": by_id[mid]["trainedAt"],
-                  "window": ((by_id[mid].get("training") or {}).get("data") or {}).get("window")} for mid in model_ids}
+                  "window": data_of[mid].get("window"), "trainedThrough": data_of[mid].get("trainedThrough")} for mid in model_ids}
     classes = next(iter(loaded.values()))[2]["classes"] if loaded else []
     doc = {"export": export_name, "models": meta, "classes": classes, "dark": dark, "rows": rows,
            "deviceRevisions": timeline.device_revisions(data)}

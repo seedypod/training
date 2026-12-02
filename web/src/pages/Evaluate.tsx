@@ -19,7 +19,7 @@ type Reader = {
   read: (r: EvalRow) => string | null
   // How sure it was of its call (top probability), when the reader gives one.
   conf?: (r: EvalRow) => number | null
-  // The end of a local model's training window: stills up to here may be ones it learned from.
+  // The newest still a local model learned from (older cards: the end of its window, held-out stills included).
   cutoff: string | null
 }
 
@@ -39,7 +39,7 @@ function readersOf(doc: EvalDoc): Reader[] {
       look: readerLook(`model:${id}`, doc.models, undefined, Object.values(doc.deviceRevisions ?? {}).flat()),
       read: (r: EvalRow) => (r.models[id] ? doc.classes[argmax(r.models[id])] : null),
       conf: (r: EvalRow) => (r.models[id] ? Math.max(...r.models[id]) : null),
-      cutoff: m.window?.[1] ?? null,
+      cutoff: m.trainedThrough ?? m.window?.[1] ?? null,
     })),
     { key: 'rules', look: readerLook('rules', doc.models), read: (r: EvalRow) => r.rules, cutoff: null },
   ]

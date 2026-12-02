@@ -113,7 +113,7 @@ export type Scores = {
 export type Report = {
   real?: { model: Scores, rules: Scores, note: string }
   synthetic?: { model: Scores, rules: Scores, note: string }
-  data?: { captures: number, window: [string, string] | null, labels: { real: Record<string, number>, skipped: Record<string, number> }, synthetic: string[], holdout: number }
+  data?: { captures: number, window: [string, string] | null, trainedThrough?: string | null, labels: { real: Record<string, number>, skipped: Record<string, number> }, synthetic: string[], holdout: number }
 }
 
 export type Model = {
@@ -166,7 +166,7 @@ export type EvalRow = {
 
 export type EvalDoc = {
   export: string
-  models: Record<string, { revision: string, version: number, trainedAt: string | null, window: [string, string] | null }>
+  models: Record<string, { revision: string, version: number, trainedAt: string | null, window: [string, string] | null, trainedThrough?: string | null }>
   classes: string[]
   dark: number
   rows: EvalRow[]
