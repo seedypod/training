@@ -419,15 +419,43 @@ function DayByDay({ exp, slot, points, lanes, classes, sown, tz, current, local 
     return i >= 0 ? lane!.cells[i] : null
   }
   const unitLane = lanes.find(l => l.key.startsWith('device:'))
+  const dayN = (d: string) => (sown ? Math.round((Date.parse(d) - Date.parse(sown.slice(0, 10))) / 86400_000) : null)
+  const name = (d: string) => day(`${d}T12:00:00Z`, 'UTC')
   const label = (d: string) => {
-    const n = sown ? Math.round((Date.parse(d) - Date.parse(sown.slice(0, 10))) / 86400_000) : null
-    return `${day(`${d}T12:00:00Z`, 'UTC')}${n !== null && n >= 0 ? ` · d${n}` : ''}`
+    const n = dayN(d)
+    return `${name(d)}${n !== null && n >= 0 ? ` · d${n}` : ''}`
   }
+  // "Nov 27–30 · d18–21": a run of days as one caption.
+  const span = (a: string, b: string) => {
+    if (a === b) return label(a)
+    const [ma, da] = name(a).split(' ')
+    const [mb, db] = name(b).split(' ')
+    const [na, nb] = [dayN(a), dayN(b)]
+    return `${ma} ${da}–${ma === mb ? db : `${mb} ${db}`}${na !== null && nb !== null && na >= 0 ? ` · d${na}–${nb}` : ''}`
+  }
+  // Days before sowing fold into one tile (an empty cup has nothing to watch), and so does each run of days without
+  // a lit still. Days after sowing stay one a tile: that's where a first sprout shows.
+  type Tile = { day: string, p: SeriesPoint, caption: string } | { from: string, to: string, n: number }
+  const tiles = useMemo(() => {
+    const out: Tile[] = []
+    const sownDay = sown?.slice(0, 10)
+    const before = sownDay ? days.filter(d => d.day < sownDay) : []
+    const shot = before.filter(d => d.p)
+    if (shot.length) out.push({ day: shot.at(-1)!.day, p: shot.at(-1)!.p!, caption: before.length > 1 ? `${span(before[0].day, before.at(-1)!.day)} · before sowing` : label(shot[0].day) })
+    for (const d of days.slice(before.length)) {
+      const last = out.at(-1)
+      if (d.p) out.push({ day: d.day, p: d.p, caption: label(d.day) })
+      else if (last && 'from' in last) Object.assign(last, { to: d.day, n: last.n + 1 })
+      else out.push({ from: d.day, to: d.day, n: 1 })
+    }
+    return out
+  }, [days, sown])
   return (
     <Card title="Day by day" sub={`${days.filter(d => d.p).length} of ${days.length} days · brightest lit still each day`}>
       <div className="flex gap-2.5 overflow-x-auto p-1 pb-2">
-        {days.map(({ day: d, p }) => {
-          if (!p) return <FilmstripTile key={d} missing title="" caption={label(d)} />
+        {tiles.map((t) => {
+          if ('from' in t) return <FilmstripTile key={t.from} missing missingText={t.n > 1 ? `No lit stills · ${t.n} days` : undefined} title="" caption={span(t.from, t.to)} />
+          const { day: d, p } = t
           const u = callOn(unitLane, p.id)
           const m = callOn(local, p.id)
           return (
@@ -436,7 +464,7 @@ function DayByDay({ exp, slot, points, lanes, classes, sown, tz, current, local 
               href={href('captures', { cid: p.id, slot })}
               src={img.crop(exp, p.id, slot, 208)}
               title={`Pod ${slot}, ${when(p.ts, tz)}`}
-              caption={label(d)}
+              caption={t.caption}
               current={currentDay === d}
               cover={`cover ${pct(p.cover['exg-otsu'], 1)}`}
               chips={(
