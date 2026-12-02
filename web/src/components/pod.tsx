@@ -162,7 +162,7 @@ export function daysSince(sown: string | null | undefined, ts: string, tz?: stri
   return Math.round((Date.parse(`${local}T00:00:00Z`) - Date.parse(`${sown.slice(0, 10)}T00:00:00Z`)) / 86400_000)
 }
 
-export function FilmstripTile({ href, src, title, caption, chips, cover, current, missing }: {
+export function FilmstripTile({ href, src, title, caption, chips, cover, current, missing, missingText = 'No lit still' }: {
   href?: string
   src?: string
   title: string
@@ -171,11 +171,13 @@ export function FilmstripTile({ href, src, title, caption, chips, cover, current
   cover?: string
   current?: boolean
   missing?: boolean
+  // What a missing tile says, e.g. for a run of days folded into one.
+  missingText?: string
 }) {
   if (missing) {
     return (
       <div className="w-[104px] shrink-0">
-        <div className="flex aspect-square w-full items-center justify-center rounded-[6px] border border-dashed border-line-2 px-2 text-center text-[11px] text-fg-3">No lit still</div>
+        <div className="flex aspect-square w-full items-center justify-center rounded-[6px] border border-dashed border-line-2 px-2 text-center text-[11px] text-fg-3">{missingText}</div>
         <div className="mt-1 text-xs text-fg-3">{caption}</div>
       </div>
     )
