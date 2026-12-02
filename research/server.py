@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from seedypod_training.regions import camera_slots
 
-from . import config, images, jobs, models, pod, store, trainers
+from . import config, images, jobs, models, pod, store, timeline, trainers
 
 WEB = config.ROOT / "web" / "dist"
 
@@ -100,6 +100,17 @@ def slot(name: str, slot: int) -> list[dict]:
     if not 1 <= slot <= 30:
         raise HTTPException(404, "pods are 1-30")
     return store.slot_series(name, slot)
+
+
+@app.get("/api/exports/{name}/timeline")
+def export_timeline(name: str, ids: str = Query("", alias="models"), slots: str = "") -> dict:
+    wanted = [int(s) for s in slots.split(",") if s.strip()]
+    if any(not 1 <= s <= 30 for s in wanted):
+        raise HTTPException(404, "pods are 1-30")
+    chosen = [m for m in ids.split(",") if m]
+    for m in chosen:
+        models.path_of(m)
+    return timeline.timeline(name, chosen, wanted or None)
 
 
 @app.get("/api/exports/{name}/labels")

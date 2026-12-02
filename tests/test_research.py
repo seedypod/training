@@ -59,6 +59,7 @@ class Api(unittest.TestCase):
         self.assertEqual([e["name"] for e in self.client.get("/api/exports").json()], [NAME])
         o = self.client.get(f"/api/exports/{NAME}").json()
         self.assertEqual((o["captures"], o["photos"], o["labels"]), (4, 3, {"seeded": 1}))
+        self.assertEqual([d["day"] for d in o["perDay"]], ["2026-11-01", "2026-11-02"])
         caps = self.client.get(f"/api/exports/{NAME}/captures").json()
         self.assertEqual([c["photo"] for c in caps], [True, True, True, False])
         self.assertLess(caps[1]["brightness"], 0.12)
@@ -94,6 +95,15 @@ class Api(unittest.TestCase):
         self.assertEqual((row["human"], row["source"]), ("empty", "picked"))
         self.assertEqual(len(row["models"][m["id"]]), 5)
         self.assertEqual(self.client.post("/api/models/import", content=b'{"format":"other"}').status_code, 400)
+        t = self.client.get(f"/api/exports/{NAME}/timeline?models={m['id']}&slots=4").json()
+        self.assertEqual([r["key"] for r in t["readers"]], ["label", f"model:{m['id']}", "rules"])
+        self.assertEqual(t["cameras"]["upper"]["ids"], ["upper-a", "upper-c"])  # lit stills with a photo
+        self.assertEqual(t["cameras"]["upper"]["gaps"], [["2026-11-01T12:00:00.000Z", "2026-11-01T23:00:00.000Z"]])
+        lane = t["slots"]["4"]
+        self.assertEqual(lane["label"][0], [0, None, None])  # seeded is shown as empty, as training reads it
+        self.assertEqual(len(lane[f"model:{m['id']}"][0]), 3)
+        self.assertEqual(lane["rules"], [[0, None, None], [0, None, None]])
+        self.assertEqual(self.client.get(f"/api/exports/{NAME}/timeline?slots=31").status_code, 404)
 
 
 class Trainers(unittest.TestCase):

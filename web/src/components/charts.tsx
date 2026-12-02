@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { duration } from '../lib/format'
 
 // Small SVG charts on one system: 2px lines, recessive grid, a legend for two or more series, hover on every mark.
 
@@ -24,7 +25,37 @@ function ticks(min: number, max: number, count = 4): number[] {
   return out
 }
 
-export function Legend({ items }: { items: { label: string, color: string }[] }) {
+// Spans with no data at all are hatched, never smoothed over: a gap is a fact about the unit, not a value.
+export type Gap = [number, number]
+
+// useId's characters aren't all valid inside url(#…).
+export const usePatternId = () => `hatch-${useId().replace(/[^\w-]/g, '')}`
+
+export function Hatch({ id }: { id: string }) {
+  return (
+    <defs>
+      <pattern id={id} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1={0} y1={0} x2={0} y2={6} stroke="var(--text-3)" strokeWidth={1.5} opacity={0.55} />
+      </pattern>
+    </defs>
+  )
+}
+
+export const gapTitle = (g: Gap) => `No stills for ${duration(new Date(g[0]).toISOString(), new Date(g[1]).toISOString())}: the unit wasn't capturing`
+
+export function HatchSwatch() {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-fg-3">
+      <svg width={14} height={10} aria-hidden>
+        <Hatch id="swatch-hatch" />
+        <rect width={14} height={10} rx={2} fill="url(#swatch-hatch)" stroke="var(--border-2)" />
+      </svg>
+      no stills
+    </span>
+  )
+}
+
+export function Legend({ items, gaps }: { items: { label: string, color: string }[], gaps?: boolean }) {
   return (
     <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-2">
       {items.map(i => (
@@ -33,6 +64,7 @@ export function Legend({ items }: { items: { label: string, color: string }[] })
           {i.label}
         </span>
       ))}
+      {gaps && <HatchSwatch />}
     </div>
   )
 }
@@ -48,8 +80,9 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 
 export type Series = { label: string, color: string, points: { x: number, y: number | null }[] }
 
-export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick }: {
+export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick, gaps = [] }: {
   series: Series[]
+  gaps?: Gap[]
   height?: number
   yMin?: number
   yMax?: number
@@ -59,6 +92,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
+  const hatch = usePatternId()
   const pad = { l: 48, r: 12, t: 8, b: 22 }
   const xs = series.flatMap(s => s.points.map(p => p.x))
   const ys = series.flatMap(s => s.points.map(p => p.y).filter((y): y is number => y !== null))
@@ -73,16 +107,22 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
   const allX = useMemo(() => [...new Set(xs)].sort((a, b) => a - b), [series])
   if (!xs.length) return <div className="py-6 text-sm text-fg-3">No data</div>
 
+  // A gap far longer than the usual step (a night, a missing day) breaks the line instead of drawing across it.
   const paths = series.map((s) => {
+    const steps = s.points.slice(1).map((p, i) => p.x - s.points[i].x).sort((a, b) => a - b)
+    const limit = (steps[Math.floor(steps.length / 2)] ?? 0) * 6
     let d = ''
     let pen = false
+    let prev = -Infinity
     for (const p of s.points) {
       if (p.y === null) {
         pen = false
         continue
       }
+      if (limit && p.x - prev > limit) pen = false
       d += `${pen ? 'L' : 'M'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`
       pen = true
+      prev = p.x
     }
     return d
   })
@@ -96,7 +136,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
 
   return (
     <div ref={ref} className="relative">
-      {series.length > 1 && <Legend items={series} />}
+      {(series.length > 1 || gaps.length > 0) && <Legend items={series.length > 1 ? series : []} gaps={gaps.length > 0} />}
       <svg
         width={width}
         height={height}
@@ -106,6 +146,12 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         onClick={() => hover !== null && onPick?.(hover)}
         role="img"
       >
+        <Hatch id={hatch} />
+        {gaps.filter(g => g[1] > x0 && g[0] < x1).map(g => (
+          <rect key={g[0]} x={sx(Math.max(g[0], x0))} y={pad.t} width={Math.max(2, sx(Math.min(g[1], x1)) - sx(Math.max(g[0], x0)))} height={height - pad.t - pad.b} fill={`url(#${hatch})`}>
+            <title>{gapTitle(g)}</title>
+          </rect>
+        ))}
         {ticks(y0, y1).map(t => (
           <g key={t}>
             <line x1={pad.l} x2={width - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--grid)" />
@@ -115,7 +161,10 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         {xt.map(t => (
           <text key={t} x={sx(t)} y={height - 6} textAnchor="middle" fontSize={10} fill="var(--text-3)">{formatX(t)}</text>
         ))}
-        {paths.map((d, i) => <path key={series[i].label} d={d} fill="none" stroke={series[i].color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+        {/* The first series draws last, so it stays on top where lines overlap. */}
+        {paths.map((d, i) => ({ d, s: series[i] })).reverse().map(({ d, s }) => (
+          <path key={s.label} d={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        ))}
         {hover !== null && (
           <g>
             <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={height - pad.b} stroke="var(--text-3)" strokeDasharray="2 3" />
@@ -154,6 +203,7 @@ export function StackedBars({ data, keys, height = 180 }: {
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
+  const hatch = usePatternId()
   const pad = { l: 36, r: 8, t: 8, b: 22 }
   const totals = data.map(d => keys.reduce((a, k) => a + (d.values[k.key] ?? 0), 0))
   const max = Math.max(1, ...totals)
@@ -163,8 +213,9 @@ export function StackedBars({ data, keys, height = 180 }: {
   const every = Math.ceil(data.length / Math.max(1, Math.floor(width / 70)))
   return (
     <div ref={ref} className="relative">
-      <Legend items={keys} />
+      <Legend items={keys} gaps={totals.some(t => t === 0)} />
       <svg width={width} height={height} onMouseLeave={() => setHover(null)} role="img">
+        <Hatch id={hatch} />
         {ticks(0, max).map(t => (
           <g key={t}>
             <line x1={pad.l} x2={width - pad.r} y1={height - pad.b - sy(t)} y2={height - pad.b - sy(t)} stroke="var(--grid)" />
@@ -177,6 +228,7 @@ export function StackedBars({ data, keys, height = 180 }: {
           return (
             <g key={d.label} onMouseEnter={() => setHover(i)}>
               <rect x={pad.l + i * band} y={pad.t} width={band} height={height - pad.t - pad.b} fill="transparent" />
+              {totals[i] === 0 && <rect x={x} y={pad.t} width={bw} height={height - pad.t - pad.b} rx={2} fill={`url(#${hatch})`} />}
               {keys.map((k, ki) => {
                 const v = d.values[k.key] ?? 0
                 if (!v) return null
@@ -206,6 +258,7 @@ export function StackedBars({ data, keys, height = 180 }: {
       {hover !== null && (
         <Tooltip x={pad.l + hover * band + band / 2} y={pad.t} width={width}>
           <div className="mb-1 text-fg-2">{data[hover].label}</div>
+          {totals[hover] === 0 && <div className="text-fg-3">No stills: the unit wasn't capturing</div>}
           {keys.map(k => (
             <div key={k.key} className="flex justify-between gap-3">
               <span className="text-fg-2">{k.label}</span>

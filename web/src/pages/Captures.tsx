@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { api, img, paths, type CaptureDetail, type CaptureRow, type Model, type Overview, type Predictions, type Reading } from '../api'
 import { Button, Card, Check, ErrorBox, Loading, PageHeader, Segmented, Select, StateChip, stateColor, Tag } from '../components/ui'
 import { pct, when } from '../lib/format'
@@ -84,6 +84,17 @@ function Viewer({ exp, cid, focus }: { exp: string, cid: string, focus: number |
   })
   const [overlay, setOverlay] = useState<Overlay>('label')
   const [hover, setHover] = useState<number | null>(focus)
+  // Where the pointer is while it's over a pod (box or row); the tooltip follows it. Null until the pointer moves.
+  const [pointer, setPointer] = useState<{ x: number, y: number } | null>(null)
+  const enter = (slot: number) => (e: MouseEvent) => {
+    setHover(slot)
+    setPointer({ x: e.clientX, y: e.clientY })
+  }
+  const move = (e: MouseEvent) => setPointer({ x: e.clientX, y: e.clientY })
+  const leave = () => {
+    setHover(null)
+    setPointer(null)
+  }
   const d = detail.data
   const tz = overview.data?.unit?.timezone
   const firstModel = chosen[0]
@@ -159,7 +170,7 @@ function Viewer({ exp, cid, focus }: { exp: string, cid: string, focus: number |
                       const h = s.box.h * d.height
                       const on = hover === s.slot
                       return (
-                        <g key={s.slot} onMouseEnter={() => setHover(s.slot)} onMouseLeave={() => setHover(null)}>
+                        <g key={s.slot} onMouseEnter={enter(s.slot)} onMouseMove={move} onMouseLeave={leave}>
                           <rect x={x} y={y} width={w} height={h} fill={on ? 'rgba(255,255,255,0.08)' : 'transparent'} stroke={state ? stateColor(state) : 'rgba(255,255,255,0.7)'} strokeWidth={on ? 4 : 2.5} rx={4} />
                           <rect x={x} y={y - 26} width={Math.max(34, (text.length + 4) * 10)} height={24} rx={4} fill="rgba(17,16,12,0.82)" />
                           <text x={x + 6} y={y - 9} fontSize={16} fill="#efe8da" fontFamily="IBM Plex Mono, monospace">{s.slot}{text ? ` ${text}` : ''}</text>
@@ -201,8 +212,9 @@ function Viewer({ exp, cid, focus }: { exp: string, cid: string, focus: number |
                   <tr
                     key={s.slot}
                     className={`border-t border-line ${hover === s.slot ? 'bg-active' : ''}`}
-                    onMouseEnter={() => setHover(s.slot)}
-                    onMouseLeave={() => setHover(null)}
+                    onMouseEnter={enter(s.slot)}
+                    onMouseMove={move}
+                    onMouseLeave={leave}
                   >
                     <td className="py-1.5 pr-2">
                       <a className="text-link" href={href('pod', { slot: s.slot })}>{s.slot}</a>
@@ -225,36 +237,85 @@ function Viewer({ exp, cid, focus }: { exp: string, cid: string, focus: number |
               </tbody>
             </table>
           </div>
-          {hover !== null && <Probabilities slot={hover} device={d.slots.find(s => s.slot === hover)?.device ?? {}} local={modelReading(hover)} exp={exp} cid={cid} />}
         </Card>
       </div>
+      {hover !== null && pointer && (
+        <PodTip
+          at={pointer}
+          slot={d.slots.find(s => s.slot === hover)!}
+          local={modelReading(hover)}
+          localName={models.data?.find(m => m.id === firstModel)?.revision ?? 'local'}
+          exp={exp}
+          cid={cid}
+        />
+      )}
     </>
   )
 }
 
-function Probabilities({ slot, device, local, exp, cid }: { slot: number, device: Record<string, Reading>, local: Reading | null, exp: string, cid: string }) {
-  const sources: [string, Reading][] = [...Object.entries(device), ...(local ? [['local', local] as [string, Reading]] : [])]
+const TIP_W = 340
+
+function PodTip({ at, slot: s, local, localName, exp, cid }: {
+  at: { x: number, y: number }
+  slot: CaptureDetail['slots'][number]
+  local: Reading | null
+  localName: string
+  exp: string
+  cid: string
+}) {
+  const sources: [string, Reading][] = [
+    ...Object.entries(s.device).map(([a, r]) => [`unit ${a}`, r] as [string, Reading]),
+    ...(local ? [[localName, local] as [string, Reading]] : []),
+  ]
+  const classes = [...new Set(sources.flatMap(([, r]) => Object.keys(r.probabilities ?? {})))]
+  // Beside the pointer, flipped to stay on screen.
+  const left = at.x + 16 + TIP_W > window.innerWidth ? at.x - 16 - TIP_W : at.x + 16
+  const below = at.y + 16
+  const style = below + 300 > window.innerHeight ? { left, bottom: window.innerHeight - at.y + 16 } : { left, top: below }
   return (
-    <div className="mt-4 flex gap-4 border-t border-line pt-4">
-      <img src={img.crop(exp, cid, slot, 160)} alt={`Pod ${slot} crop`} className="size-28 shrink-0 rounded-[6px] bg-app object-contain" />
-      <div className="min-w-0 flex-1 space-y-2 text-xs">
-        <div className="font-medium">Pod {slot}: class probabilities</div>
-        {sources.length === 0 && <div className="text-fg-3">No readings.</div>}
-        {sources.map(([name, r]) => (
-          <div key={name}>
-            <div className="mb-0.5 text-fg-2">{name}</div>
-            {Object.entries(r.probabilities ?? {}).map(([c, p]) => (
-              <div key={c} className="flex items-center gap-2">
-                <span className="w-16 text-fg-2">{c}</span>
-                <span className="h-2 flex-1 rounded-r bg-app">
-                  <span className="block h-2 rounded-r" style={{ width: `${p * 100}%`, background: stateColor(c) }} />
-                </span>
-                <span className="tabular w-10 text-right">{Math.round(p * 100)}%</span>
-              </div>
-            ))}
-          </div>
-        ))}
+    <div role="tooltip" className="pointer-events-none fixed z-50 rounded-ctl border border-line-2 bg-surface p-3 text-xs shadow-xl" style={{ ...style, width: TIP_W }}>
+      <div className="flex gap-3">
+        <img src={img.crop(exp, cid, s.slot, 160)} alt="" className="size-20 shrink-0 rounded-[6px] bg-app object-contain" />
+        <div className="min-w-0 space-y-1">
+          <div className="text-sm font-medium">Pod {s.slot}{s.pod?.plant ? ` · ${s.pod.plant}` : ''}</div>
+          {s.pod?.plantedAt && <div className="text-fg-3">sown {s.pod.plantedAt}</div>}
+          <div className="flex items-center gap-1.5 text-fg-2">label {s.label ? <StateChip state={s.label.label} /> : <span className="text-fg-3">none</span>}</div>
+          <div className="tabular text-fg-2">cover {pct(s.cover['exg-otsu'], 1)} otsu · {pct(s.cover['green-threshold'], 1)} threshold</div>
+        </div>
       </div>
+      {sources.length > 0
+        ? (
+            <table className="mt-3 w-full">
+              <thead>
+                <tr className="text-fg-3">
+                  <th className="pb-1 text-left font-normal" />
+                  {sources.map(([name]) => <th key={name} className="truncate pb-1 pl-2 text-left font-normal" title={name}>{name}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {classes.map(c => (
+                  <tr key={c}>
+                    <td className="w-16 py-0.5 pr-1 text-fg-2">{c}</td>
+                    {sources.map(([name, r]) => {
+                      const p = r.probabilities?.[c] ?? 0
+                      const top = r.state === c
+                      return (
+                        <td key={name} className="py-0.5 pl-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="h-2 flex-1 rounded-r bg-app">
+                              <span className="block h-2 rounded-r" style={{ width: `${p * 100}%`, background: stateColor(c) }} />
+                            </span>
+                            <span className={`tabular w-8 text-right ${top ? 'font-semibold text-fg' : 'text-fg-2'}`}>{Math.round(p * 100)}%</span>
+                          </div>
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        : <div className="mt-3 text-fg-3">No model readings for this pod.</div>}
     </div>
   )
 }

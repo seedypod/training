@@ -7,7 +7,7 @@ import shutil
 import threading
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -122,13 +122,22 @@ def overview(name: str) -> dict:
     return {
         **summary(name),
         "manifest": ex.manifest,
-        "perDay": [{"day": d, **per_day[d]} for d in sorted(per_day)],
+        # Every day in the span, zero where the unit took nothing, so an outage shows instead of closing up.
+        "perDay": [{"day": d, **per_day[d]} for d in _days(min(per_day), max(per_day))] if per_day else [],
         "labels": dict(labels),
         "labelSources": dict(sources),
         "pods": ex.pods,
         "growCycles": ex.grow_cycles,
         "deviceAnalyzers": data.device_analyzers,
     }
+
+
+def _days(first: str, last: str) -> list[str]:
+    d, end, out = date.fromisoformat(first), date.fromisoformat(last), []
+    while d <= end:
+        out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
 
 
 def captures(name: str) -> list[dict]:

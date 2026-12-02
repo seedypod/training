@@ -44,6 +44,10 @@
   --state-unhealthy: #d55181;
   --series-1: #3987e5;
   --series-2: #d95926;
+  /* Readers (unit model, local models) on line charts: palette slots 6-8, apart from the pod-state hues. */
+  --reader-1: #008300;
+  --reader-2: #9085e9;
+  --reader-3: #e66767;
   --seq-0: #1a1a19;
   --seq-1: #3987e5;
 }
@@ -70,6 +74,9 @@
   --state-unhealthy: #e87ba4;
   --series-1: #2a78d6;
   --series-2: #eb6834;
+  --reader-1: #008300;
+  --reader-2: #6250d6;
+  --reader-3: #e34948;
   --seq-0: #f0efec;
   --seq-1: #2a78d6;
 }
@@ -97,6 +104,9 @@
     --state-unhealthy: #e87ba4;
     --series-1: #2a78d6;
     --series-2: #eb6834;
+    --reader-1: #008300;
+    --reader-2: #6250d6;
+    --reader-3: #e34948;
     --seq-0: #f0efec;
     --seq-1: #2a78d6;
   }

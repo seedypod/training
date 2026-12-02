@@ -1,0 +1,191 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CLASSES } from '../api'
+import { type Gap, gapTitle, Hatch, HatchSwatch, usePatternId } from './charts'
+import { StateChip, stateColor } from './ui'
+
+// One lane per reader (or per pod): each lit still paints its call until the next still, paler when the reader was
+// less sure. Gaps longer than MAX_GAP (night, a missing day) stay empty. Sparse lanes (human labels) are dots.
+
+export type Cell = [number, number | null, number | null] | null
+export type Lane = { key: string, label: string, sub?: string, ts: number[], ids: string[], cells: Cell[], sparse?: boolean, marks?: Cell[], gaps?: Gap[] }
+
+const MAX_GAP = 3 * 3600_000
+const LABEL_W = 150
+const LANE_H = 18
+const GAP = 6
+
+const bin = (conf: number | null) => (conf === null ? 1 : conf >= 0.8 ? 1 : conf >= 0.5 ? 0.7 : 0.45)
+
+function nearest(ts: number[], t: number): number {
+  let lo = 0
+  let hi = ts.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (ts[mid] < t) lo = mid
+    else hi = mid
+  }
+  return Math.abs(ts[lo] - t) <= Math.abs(ts[hi] - t) ? lo : hi
+}
+
+export function StateLegend({ sparse = true }: { sparse?: boolean }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-2">
+      {CLASSES.map(c => <StateChip key={c} state={c} />)}
+      <span className="text-fg-3">paler = less sure · empty = lights off</span>
+      <HatchSwatch />
+      {sparse && (
+        <span className="inline-flex items-center gap-1 text-fg-3">
+          <span className="size-2 rounded-full bg-fg-2" />
+          human label
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT }: {
+  lanes: Lane[]
+  classes: readonly string[]
+  onPick?: (lane: Lane, index: number) => void
+  tooltip?: 'all' | 'lane'
+  formatT: (t: number) => string
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(800)
+  useLayoutEffect(() => {
+    if (!ref.current) return
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(320, Math.floor(e.contentRect.width))))
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [])
+  const [hover, setHover] = useState<{ t: number, lane: number, px: number, py: number } | null>(null)
+  const hatch = usePatternId()
+  const all = lanes.flatMap(l => l.ts)
+  const t0 = Math.min(...all)
+  const t1 = Math.max(...all)
+  const plot = width - LABEL_W - 8
+  const sx = (t: number) => LABEL_W + ((t - t0) / (t1 - t0 || 1)) * plot
+  const height = lanes.length * (LANE_H + GAP) + 22
+
+  // Runs of the same call at the same certainty, so a month of stills is a few hundred rects, not thousands.
+  const runs = useMemo(() => lanes.map((lane) => {
+    if (lane.sparse) return []
+    const out: { x0: number, x1: number, state: number, op: number }[] = []
+    lane.cells.forEach((c, i) => {
+      if (!c) return
+      const start = lane.ts[i]
+      const end = i + 1 < lane.ts.length ? Math.min(lane.ts[i + 1], start + MAX_GAP) : start + 3600_000
+      const op = bin(c[1])
+      const last = out.at(-1)
+      if (last && last.state === c[0] && last.op === op && last.x1 === start) last.x1 = end
+      else out.push({ x0: start, x1: end, state: c[0], op })
+    })
+    return out
+  }), [lanes])
+
+  const days: number[] = []
+  if (Number.isFinite(t0)) {
+    const d = new Date(t0)
+    d.setHours(0, 0, 0, 0)
+    for (let t = d.getTime() + 86400_000; t < t1; t += 86400_000) days.push(t)
+  }
+  const every = Math.max(1, Math.ceil(days.length / Math.max(1, Math.floor(plot / 70))))
+
+  if (!all.length) return <div className="py-6 text-sm text-fg-3">No lit stills.</div>
+
+  const laneAt = (y: number) => Math.min(lanes.length - 1, Math.max(0, Math.floor(y / (LANE_H + GAP))))
+  const hit = (lane: Lane, t: number) => {
+    if (!lane.ts.length) return -1
+    const i = nearest(lane.ts, t)
+    return Math.abs(lane.ts[i] - t) <= MAX_GAP ? i : -1
+  }
+  const pick = () => {
+    if (!hover || !onPick) return
+    const lane = lanes[hover.lane]
+    const i = hit(lane, hover.t)
+    if (i >= 0) onPick(lane, i)
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <svg
+        width={width}
+        height={height}
+        role="img"
+        className={onPick ? 'cursor-pointer' : undefined}
+        onMouseMove={(e) => {
+          const x = e.nativeEvent.offsetX
+          if (x < LABEL_W) return setHover(null)
+          setHover({ t: t0 + ((x - LABEL_W) / plot) * (t1 - t0), lane: laneAt(e.nativeEvent.offsetY), px: x, py: e.nativeEvent.offsetY })
+        }}
+        onMouseLeave={() => setHover(null)}
+        onClick={pick}
+      >
+        <Hatch id={hatch} />
+        {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - 22} stroke="var(--grid)" />)}
+        {days.filter((_, i) => i % every === 0).map(t => (
+          <text key={t} x={sx(t)} y={height - 6} fontSize={10} textAnchor="middle" fill="var(--text-3)">
+            {new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+          </text>
+        ))}
+        {lanes.map((lane, li) => {
+          const y = li * (LANE_H + GAP)
+          return (
+            <g key={lane.key}>
+              <text x={0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--text-1)' : 'var(--text-2)'}>
+                {lane.label}
+                {lane.sub && <tspan fill="var(--text-3)">{` ${lane.sub}`}</tspan>}
+              </text>
+              <rect x={LABEL_W} y={y} width={plot} height={LANE_H} rx={3} fill="var(--surface-active)" opacity={0.5} />
+              {(lane.gaps ?? []).map(g => (
+                <rect key={g[0]} x={sx(g[0])} y={y} width={Math.max(2, sx(g[1]) - sx(g[0]))} height={LANE_H} fill={`url(#${hatch})`} />
+              ))}
+              {runs[li].map(r => (
+                <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={LANE_H} fill={stateColor(classes[r.state])} opacity={r.op} />
+              ))}
+              {(lane.sparse ? lane.cells : lane.marks ?? []).map((c, i) => c && (
+                <circle
+                  key={lane.ids[i]}
+                  cx={sx(lane.ts[i])}
+                  cy={y + LANE_H / 2}
+                  r={lane.sparse ? 5 : 3.5}
+                  fill={stateColor(classes[c[0]])}
+                  stroke="var(--surface-card)"
+                  strokeWidth={2}
+                />
+              ))}
+            </g>
+          )
+        })}
+        {hover && <line x1={sx(hover.t)} x2={sx(hover.t)} y1={0} y2={height - 22} stroke="var(--text-1)" strokeDasharray="2 3" pointerEvents="none" />}
+      </svg>
+      {hover && (
+        <div
+          className="pointer-events-none absolute z-10 min-w-48 rounded-ctl border border-line-2 bg-surface px-2.5 py-2 text-xs shadow-lg"
+          style={{ left: hover.px > width - 240 ? hover.px - 236 : hover.px + 14, top: Math.min(hover.py + 8, height - 40) }}
+        >
+          <div className="mb-1.5 text-fg-2">{formatT(hover.t)}</div>
+          {(() => {
+            const g = lanes[hover.lane]?.gaps?.find(([a, b]) => hover.t >= a && hover.t <= b)
+            return g ? <div className="mb-1.5 text-fg-3">{gapTitle(g)}</div> : null
+          })()}
+          {(tooltip === 'all' ? lanes : [lanes[hover.lane]]).map((lane) => {
+            const i = hit(lane, hover.t)
+            const c = i >= 0 ? lane.cells[i] : null
+            const mark = i >= 0 ? lane.marks?.[i] : null
+            return (
+              <div key={lane.key} className="flex items-center justify-between gap-3 py-0.5">
+                <span className="text-fg-2">{lane.label}</span>
+                <span className="flex items-center gap-1">
+                  {c ? <StateChip state={classes[c[0]]} conf={c[1]} /> : <span className="text-fg-3">–</span>}
+                  {mark && <StateChip state={classes[mark[0]]} title="human label" />}
+                </span>
+              </div>
+            )
+          })}
+          {onPick && <div className="mt-1.5 text-fg-3">Click to open the still</div>}
+        </div>
+      )}
+    </div>
+  )
+}
