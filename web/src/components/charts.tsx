@@ -84,12 +84,15 @@ function Tooltip({ x, y, width, children }: { x: number, y: number, width: numbe
 // `band`: shade each point's lo–hi range behind the line (e.g. a bucket's min–max around its mean).
 export type Series = { label: string, color: string, dash?: boolean, points: { x: number, y: number | null, lo?: number, hi?: number }[], band?: boolean }
 
-export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, onPick, gaps = [], extra, legend = true }: {
+export function LineChart({ series, height = 200, yMin, yMax, xMax, ahead, formatX, formatY, onPick, gaps = [], extra, legend = true }: {
   series: Series[]
   gaps?: Gap[]
   height?: number
   yMin?: number
   yMax?: number
+  // Stretch the x axis past the data (a run's remaining epochs) and shade from `ahead.from` on, labelled.
+  xMax?: number
+  ahead?: { from: number, label: string }
   formatX: (x: number) => string
   formatY: (y: number) => string
   onPick?: (x: number) => void
@@ -105,7 +108,7 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
   const xs = series.flatMap(s => s.points.map(p => p.x))
   const ys = series.flatMap(s => s.points.flatMap(p => p.y === null ? [] : s.band ? [p.y, p.lo ?? p.y, p.hi ?? p.y] : [p.y]))
   const x0 = Math.min(...xs)
-  const x1 = Math.max(...xs)
+  const x1 = Math.max(...xs, xMax ?? -Infinity)
   const lo = yMin ?? Math.min(...ys)
   const hi = yMax ?? Math.max(...ys)
   const y0 = lo === hi ? lo - 1 : lo
@@ -162,6 +165,12 @@ export function LineChart({ series, height = 200, yMin, yMax, formatX, formatY, 
         role="img"
       >
         <Hatch id={hatch} />
+        {ahead && ahead.from < x1 && (
+          <g>
+            <rect x={sx(ahead.from)} y={pad.t} width={sx(x1) - sx(ahead.from)} height={height - pad.t - pad.b} fill="var(--active)" opacity={0.6} />
+            <text x={sx(ahead.from) + 6} y={pad.t + 12} fontSize={10} fill="var(--t3)">{ahead.label}</text>
+          </g>
+        )}
         {gaps.filter(g => g[1] > x0 && g[0] < x1).map(g => (
           <rect key={g[0]} x={sx(Math.max(g[0], x0))} y={pad.t} width={Math.max(2, sx(Math.min(g[1], x1)) - sx(Math.max(g[0], x0)))} height={height - pad.t - pad.b} fill={`url(#${hatch})`}>
             <title>{gapTitle(g)}</title>

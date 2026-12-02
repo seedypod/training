@@ -205,6 +205,60 @@ class Trainers(unittest.TestCase):
         self.assertNotIn("--notes", argv)
 
 
+def _finish(job_id: str) -> dict:
+    for _ in range(600):
+        job = jobs.get(job_id)
+        if job["status"] != "running":
+            return job
+        time.sleep(0.05)
+    raise AssertionError(f"{job_id} still running")
+
+
+class TrainRuns(unittest.TestCase):
+    client = TestClient(app)
+
+    def test_form_groups_and_later_trainers(self):
+        ts = self.client.get("/api/trainers").json()
+        pod = next(t for t in ts if t["id"] == "pod-state")
+        self.assertEqual({p["name"] for p in pod["params"] if p["essential"]}, {"version", "revision", "notes", "synthetic"})
+        self.assertIn("dark still", pod["skips"])
+        self.assertTrue(next(t for t in ts if t["id"] == "dot-code")["later"])
+
+    def test_command_preview_matches_the_run(self):
+        body = {"trainer": "pod-state", "export": NAME, "params": {"epochs": 3, "synthetic": False}}
+        argv = self.client.post("/api/train/command", json=body).json()["argv"]
+        self.assertEqual(argv[:2], ["python", "scripts/train.py"])
+        self.assertEqual(argv[1:], trainers.argv(trainers.TRAINERS["pod-state"], NAME, body["params"]))
+        self.assertIn("--no-synthetic", argv)
+        self.assertEqual(self.client.post("/api/train/command", json={**body, "export": "nope"}).status_code, 404)
+
+    def test_learn_from_the_newest_evaluate_run(self):
+        args = ["-m", "research.evaluate", "--export", NAME, "--models", "", "--out", "{out}"]
+        job = _finish(jobs.start("evaluate", "Evaluate rules", args, {"export": NAME, "models": []})["id"])
+        self.assertEqual(job["status"], "done")
+        d = self.client.get(f"/api/train/learn?export={NAME}").json()["data"]
+        self.assertEqual(d["run"], job["id"])
+        self.assertGreaterEqual(d["crops"]["empty"], 1)  # the seeded label trains as empty
+        self.assertEqual(d["stills"] - d["heldOut"], max(1, int(d["stills"] * 0.8)))
+        self.assertIn("ready", d["synthetic"])
+        self.assertEqual(self.client.get(f"/api/train/learn?export={NAME}&synthetic=false").json()["data"]["synthetic"], [])
+        jobs.delete(job["id"])
+        self.assertIsNone(self.client.get(f"/api/train/learn?export={NAME}").json()["data"])
+
+    def test_a_runs_data_and_error_come_from_its_log(self):
+        line = "crops labelled: {'empty': 3}; abstained/skipped: {'dark still': 2}; synthetic classes: ['ready']"
+        job = _finish(jobs.start("train", "Fails", ["-c", f"print({line!r}); raise SystemExit('no photos here')"], {})["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["data"], {"real": {"empty": 3}, "skipped": {"dark still": 2}, "synthetic": ["ready"]})
+        self.assertEqual(job["error"], "no photos here")
+        jobs.delete(job["id"])
+
+    def test_health_reports_an_unreachable_unit(self):
+        h = self.client.get("/api/pod/health?pod=127.0.0.1:9").json()
+        self.assertFalse(h["ok"])
+        self.assertEqual(h["url"], "http://127.0.0.1:9/api/healthcheck")
+
+
 class Jobs(unittest.TestCase):
     def test_runs_a_process_and_keeps_its_log(self):
         job = jobs.start("test", "Say hi", ["-c", "print('hi from {out}')"], {})

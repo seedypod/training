@@ -49,7 +49,10 @@ def _describe(path: Path, source: str, job: str | None) -> dict | None:
     except ValueError:
         return None
     sha = hashlib.sha256(raw).hexdigest()
-    meta = {"id": sha[:12], "sha256": sha, "source": source, "job": job, "file": path.name, "bytes": len(raw),
+    # Where an import came from: core's shipped model (saved as `core-…`, or the same bytes as a sibling core
+    # checkout's) or any other file.
+    origin = "run" if source == "run" else "core" if path.name.startswith("core-") or sha == _shipped_sha() else "file"
+    meta = {"id": sha[:12], "sha256": sha, "source": source, "origin": origin, "job": job, "file": path.name, "bytes": len(raw),
             "analyzer": doc.get("analyzer"), "version": doc.get("version"), "revision": doc.get("revision"),
             "classes": doc.get("classes"), "trainedAt": doc.get("trainedAt"), "notes": doc.get("notes"),
             "minBrightness": doc.get("minBrightness"), "training": doc.get("training"),
@@ -87,7 +90,12 @@ def load(model_id: str):
         return _loaded[model_id]
 
 
-def save_import(raw: bytes) -> dict:
+def _shipped_sha() -> str | None:
+    local = config.ROOT.parent / "core" / "models" / "pod-state.json"
+    return hashlib.sha256(local.read_bytes()).hexdigest() if local.is_file() else None
+
+
+def save_import(raw: bytes, prefix: str = "") -> dict:
     """Keep a weights file under `data/models/` after checking it loads."""
     if len(raw) > MAX_BYTES:
         raise ValueError(f"{len(raw)} bytes; core takes 2 MB at most")
@@ -96,7 +104,7 @@ def save_import(raw: bytes) -> dict:
     sha = hashlib.sha256(raw).hexdigest()
     config.MODELS.mkdir(parents=True, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_." else "-" for ch in str(doc.get("revision") or "model"))
-    (config.MODELS / f"{safe}-{sha[:12]}.json").write_bytes(raw)
+    (config.MODELS / f"{prefix}{safe}-{sha[:12]}.json").write_bytes(raw)
     return next(m for m in list_models() if m["id"] == sha[:12])
 
 
@@ -104,9 +112,9 @@ def import_shipped() -> dict:
     """Core's shipped model: from a sibling core checkout when there is one, else from GitHub."""
     local = config.ROOT.parent / "core" / "models" / "pod-state.json"
     if local.exists():
-        return save_import(local.read_bytes())
+        return save_import(local.read_bytes(), "core-")
     with urllib.request.urlopen(SHIPPED_URL, timeout=60) as r:  # noqa: S310
-        return save_import(r.read())
+        return save_import(r.read(), "core-")
 
 
 def delete_import(model_id: str) -> None:
