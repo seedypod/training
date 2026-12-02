@@ -94,6 +94,12 @@ class Api(unittest.TestCase):
         self.assertIsNone(pods[20]["cover"])
         self.assertEqual(o["gaps"], [["2026-11-01T12:00:00.000Z", "2026-11-01T23:00:00.000Z"]])
         self.assertEqual([a["kind"] for a in o["attention"]], ["no-stills"])
+        # Hourly slots of [lit, dark, no photo] per camera, None before the first still and after the last (no window).
+        first, second = o["hours"]
+        self.assertEqual((first["upper"][11], first["upper"][12], first["upper"][13], first["upper"][23]), (None, [1, 0, 0], [0, 0, 0], [0, 1, 0]))
+        self.assertEqual((second["upper"][1], second["upper"][2], second["upper"][3], second["lower"][0]), ([1, 0, 0], [0, 0, 1], None, [0, 0, 0]))
+        # upper-b is the one dark round: half an hour before it (upper-a is past a gap), halfway to lit upper-c after.
+        self.assertEqual(o["lightsOff"], [["2026-11-01T22:30:00Z", "2026-11-02T00:00:00Z"]])
         self.assertIsNone(self.client.get(f"/api/exports/{NAME}/labels").json()[0]["sowingConflict"])
 
     def test_sowing_conflicts(self):
@@ -106,9 +112,12 @@ class Api(unittest.TestCase):
 
     def test_telemetry_since(self):
         rows = [{"ts": f"2026-11-01T{h:02d}:00:00Z", "sensor": "air_temp", "value": float(h)} for h in range(24)]
+        rows += [{"ts": f"2026-11-01T{h:02d}:00:00Z", "sensor": "pump_a", "value": 0.9 if h % 4 == 0 else 0.05} for h in range(24)]
         (config.EXPORTS / NAME / "telemetry.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
         every = self.client.get(f"/api/exports/{NAME}/telemetry").json()["air_temp"]
         self.assertEqual((every["n"], sum(p[4] for p in every["points"])), (24, 24))
+        on = self.client.get(f"/api/exports/{NAME}/telemetry").json()["pump_on"]  # derived from pump_a above 0.1 A
+        self.assertEqual((on["n"], sum(p[1] * p[4] for p in on["points"])), (24, 6))
         late = self.client.get(f"/api/exports/{NAME}/telemetry?since=2026-11-01T20:00:00Z").json()["air_temp"]
         self.assertEqual((late["n"], late["points"][0][1:5], late["points"][-1][1:5]), (4, [20.0, 20.0, 20.0, 1], [23.0, 23.0, 23.0, 1]))
 

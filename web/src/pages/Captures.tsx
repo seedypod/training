@@ -28,7 +28,7 @@ function Grid({ exp }: { exp: string }) {
   })
   const [lit, setLit] = useState(true)
   const [labelled, setLabelled] = useState(false)
-  const [dayPick, setDayPick] = useState('all')
+  const [dayPick, setDayPick] = useState(() => params.get('day') ?? 'all')
   const all = q.data ?? []
   const days = useMemo(() => [...new Set(all.map(c => c.day))].reverse(), [all])
   const rows = useMemo(() => all.filter(c =>
