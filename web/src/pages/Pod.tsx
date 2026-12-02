@@ -18,6 +18,23 @@ const LABEL_W = 196
 const PAD_R = 8
 // Lines break across a gap longer than this instead of drawing through it.
 const BREAK = 12 * 3600_000
+// Daily points: a day with no lit stills breaks the line.
+const DAY_BREAK = 36 * 3600_000
+// The rules lane's thresholds on leaf cover (seedypod_training/weak_labels.py): above EMPTY_COVER is sprouted, and so on.
+const COVER_FLOOR = 0.001
+const COVER_RULES = [
+  { y: 0.005, label: 'sprouted >0.5 %' },
+  { y: 0.08, label: 'growing ≥8 %' },
+  { y: 0.35, label: 'ready ≥35 %' },
+]
+// The local copy of the unit's weights is left off the chance chart while its daily medians stay this close to the unit's.
+const SAME_PTS = 0.05
+
+const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b)
+  const m = Math.floor(s.length / 2)
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
 
 // A human label that can't be right given when the pod was sown: worth a second look before it trains anything.
 export function contradiction(r: LabelRow): string | null {
@@ -91,10 +108,30 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
     return best >= 0 && Math.abs(ts[best] - t) <= MAX_GAP ? best : -1
   }
 
+  // Chance of a plant as one point a local day, at the middle of its lit stills: the median, with the day's min–max.
+  const { dayX, chance, boot, bootSame } = useMemo(() => {
+    const probLanes = lanes.filter(l => l.key.startsWith('device:') || l.key.startsWith('model:'))
+    const dayOf = ts.map(t => localDay(t, tz))
+    const span = new Map<string, [number, number]>()
+    dayOf.forEach((d, k) => span.set(d, [span.get(d)?.[0] ?? ts[k], ts[k]]))
+    const dayX = new Map([...span].map(([d, [a, b]]) => [d, (a + b) / 2]))
+    const daily = probLanes.map((l) => {
+      const by = new Map<string, number[]>()
+      l.cells.forEach((c, k) => c?.[2] !== null && c?.[2] !== undefined && by.set(dayOf[k], [...(by.get(dayOf[k]) ?? []), c[2]]))
+      const points = [...by].map(([d, v]) => ({ x: dayX.get(d)!, y: median(v), lo: Math.min(...v), hi: Math.max(...v) }))
+      return { label: l.label, color: l.color!, dash: l.dashed, band: true, points }
+    })
+    const unit = daily[probLanes.findIndex(l => l.key.startsWith('device:'))]
+    const boot = daily[probLanes.findIndex(l => l.key.startsWith('model:') && l.dashed === true)]
+    // Days both read: drawn only when the local copy drifts from the unit, so a pipeline difference shows.
+    const diffs = boot && unit ? boot.points.flatMap(p => unit.points.filter(u => u.x === p.x).map(u => Math.abs(u.y - p.y))) : []
+    const bootSame = diffs.length > 0 && diffs.every(d => d <= SAME_PTS)
+    return { dayX, chance: (bootSame ? daily.filter(s => s !== boot) : daily) as Series[], boot, bootSame }
+  }, [lanes, ts, tz])
+
   if (!exp) return <NoExport />
   const local = lanes.find(l => l.key.startsWith('model:'))
-  const probLanes = lanes.filter(l => l.key.startsWith('device:') || l.key.startsWith('model:'))
-  const chance: Series[] = probLanes.map(l => ({ label: l.label, color: l.color!, dash: l.dashed, points: l.ts.map((t, k) => ({ x: t, y: l.cells[k]?.[2] ?? null })) }))
+  const dayCursor = cursor === null ? null : dayX.get(localDay(cursor, tz)) ?? null
   const cover: Series[] = [
     { label: 'exg-otsu', color: 'var(--t1)', points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['exg-otsu'] ?? null })) },
     { label: 'green-threshold', color: 'var(--t3)', dash: true, points: ids.map((id, k) => ({ x: ts[k], y: byId.get(id)?.cover['green-threshold'] ?? null })) },
@@ -108,7 +145,6 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
   }
   // Thinned like the lanes' axis above them (a label every ~70 px), so the dates line up.
   const xTicks = (plot: number) => midnights.filter((_, i) => i % Math.max(1, Math.ceil(midnights.length / Math.max(1, Math.floor(plot / 70)))) === 0)
-  const coverMax = Math.max(0, ...cover.flatMap(c => c.points.map(p => p.y ?? 0)))
   const fmtX = (x: number) => new Date(x).toLocaleDateString(undefined, { timeZone: tz, month: 'short', day: 'numeric' })
   const camera = slot <= 15 ? 'upper' : 'lower'
 
@@ -150,15 +186,15 @@ export function PodPage({ exp, params }: { exp: string | null, params: URLSearch
                       const i = ts.indexOf(t)
                       if (i >= 0) go('captures', { cid: ids[i], slot })
                     }}
-                    tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} />}
+                    tip={t => <MomentTip t={t} lanes={lanes} tl={tl.data!} point={byId.get(ids[ts.indexOf(t)])} sown={pod?.plantedAt} tz={tz} chance={chance} dayX={dayX.get(localDay(t, tz))} />}
                     pill={t => when(new Date(t).toISOString(), tz)}
                   >
                     <Swimlanes lanes={lanes} classes={tl.data.classes} formatT={x => when(new Date(x).toISOString(), tz)} labelW={LABEL_W} domain={domain} shared axis={false} />
-                    <ChartRow title="Chance of a plant" sub="1 − P(empty)" series={chance}>
-                      <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} axis={false} />
+                    <ChartRow title="Chance of a plant" sub="1 − P(empty) · daily median, band min–max" series={chance} note={bootSame ? `${boot!.label} = the unit's weights, matches within 5 pts` : undefined}>
+                      <LineChart series={chance} height={150} yMin={0} yMax={1} gaps={gaps} breakAfter={DAY_BREAK} formatX={fmtX} formatY={y => pct(y, 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={dayCursor} legend={false} axis={false} />
                     </ChartRow>
-                    <ChartRow title="Leaf cover" sub="share of the pod crop" series={cover}>
-                      <LineChart series={cover} height={150} yMin={0} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => pct(y, coverMax < 0.05 ? 1 : 0)} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
+                    <ChartRow title="Leaf cover" sub="share of the pod crop · log · the rules read the higher line" series={cover}>
+                      <LineChart series={cover} height={150} yMin={COVER_FLOOR} yMax={1} yScale="log" refs={COVER_RULES} gaps={gaps} breakAfter={BREAK} formatX={fmtX} formatY={y => (y <= COVER_FLOOR ? '≤0.1 %' : pct(y, y < 0.01 ? 1 : 0))} padLeft={LABEL_W} padRight={PAD_R} domain={domain} cursor={cursor} legend={false} xTicks={xTicks} />
                     </ChartRow>
                   </Crosshair>
                 </div>
@@ -226,12 +262,13 @@ function exportFlagged(slot: number, rows: readonly (readonly [LabelRow, string]
 }
 
 // A chart inside the crosshair block: its title and legend sit in the label column, left of the y-axis.
-function ChartRow({ title, sub, series, children }: { title: string, sub: string, series: Series[], children: React.ReactNode }) {
+function ChartRow({ title, sub, note, series, children }: { title: string, sub: string, note?: string, series: Series[], children: React.ReactNode }) {
   return (
     <div className="relative mt-3 border-t border-line pt-3">
       <div className="pointer-events-none absolute top-3 left-0 w-[150px]">
         <div className="text-[13px] font-semibold">{title}</div>
         <div className="text-[11px] text-fg-3">{sub}</div>
+        {note && <div className="mt-0.5 text-[11px] text-fg-2">{note}</div>}
         <div className="mt-1.5 space-y-0.5">
           {series.map(s => (
             <div key={s.label} className="flex items-center gap-1.5 text-[11px] text-fg-2">
@@ -247,7 +284,7 @@ function ChartRow({ title, sub, series, children }: { title: string, sub: string
 }
 
 // Every reader's call at the moment under the crosshair.
-function MomentTip({ t, lanes, tl, point, sown, tz }: { t: number, lanes: Lane[], tl: Timeline, point?: SeriesPoint, sown?: string | null, tz?: string }) {
+function MomentTip({ t, lanes, tl, point, sown, tz, chance, dayX }: { t: number, lanes: Lane[], tl: Timeline, point?: SeriesPoint, sown?: string | null, tz?: string, chance: Series[], dayX?: number }) {
   const i = lanes[0]?.ts.indexOf(t) ?? -1
   const n = daysSince(sown, new Date(t).toISOString(), tz)
   return (
@@ -269,6 +306,23 @@ function MomentTip({ t, lanes, tl, point, sown, tz }: { t: number, lanes: Lane[]
           </div>
         )
       })}
+      {dayX !== undefined && chance.some(s => s.points.some(p => p.x === dayX)) && (
+        <div className="mt-1.5 border-t border-line pt-1.5">
+          <div className="text-fg-3">Chance of a plant that day · median (min–max)</div>
+          {chance.map((s) => {
+            const p = s.points.find(q => q.x === dayX)
+            return (
+              <div key={s.label} className="flex items-center justify-between gap-3 py-0.5">
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-fg-2">
+                  <LineSwatch color={s.color} dashed={s.dash} />
+                  <span className="truncate">{s.label}</span>
+                </span>
+                <span className="tabular text-fg">{p && p.y !== null ? <>{pct(p.y, 0)} <span className="text-fg-3">({pct(p.lo, 0)}–{pct(p.hi, 0)})</span></> : '–'}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
       {point && (
         <div className="tabular mt-1.5 border-t border-line pt-1.5 text-fg-2">
           cover {pct(point.cover['exg-otsu'], 1)} <span className="text-fg-3">exg-otsu</span> · {pct(point.cover['green-threshold'], 1)} <span className="text-fg-3">thr</span>
