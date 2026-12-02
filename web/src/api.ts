@@ -204,7 +204,7 @@ export type ReviewItem = {
   proposal: string
   confidence: number | null
   note: string | null
-  other: { label: string, confidence: number | null } | null
+  other: { label: string, confidence: number | null, note: string | null } | null
   view: ReviewView
   podLabel: { state: string, at: string, source: string | null } | null
   differs: boolean

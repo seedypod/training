@@ -27,7 +27,8 @@ const short = (name: string) => name.replace(/^claude-/, '').split('-')[0]
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)}%`)
 const pill = (ts: string) => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(',', '')
 const sorted = (counts: Record<string, number>) => Object.entries(counts).sort(([x], [y]) => ORDER.indexOf(x) - ORDER.indexOf(y))
-const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)
+// Text fields and pickers keep their keys; a checkbox or file button doesn't, so the keys work again after a click on one.
+const typing = (t: EventTarget | null) => (t instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'file'].includes(t.type)) || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable)
 
 /** Labellers are told apart by letter, never by colour: state and reader colours are taken. */
 function Badge({ letter, lg }: { letter: 'A' | 'B', lg?: boolean }) {
@@ -259,7 +260,10 @@ export function ReviewPage({ exp }: { exp: string | null }) {
           names={names}
           onPick={n => pick(n, b === n ? '' : b)}
           trust={trustA.data}
+          compare={b ? undefined : names.filter(n => n !== a)}
+          onCompare={n => pick(a, n)}
         />
+        {/* No comparison: the header is the A card alone. */}
         {b && (
           <div className="flex min-w-[150px] flex-[0_1_150px] flex-col items-center justify-center gap-1 rounded-card border border-line bg-surface px-3 py-3 text-center">
             <div className="tabular text-[30px] leading-none font-bold">{pct(agreeRate)}</div>
@@ -277,15 +281,17 @@ export function ReviewPage({ exp }: { exp: string | null }) {
             <Button small variant="ghost" icon={<ArrowLeftRight />} onClick={() => pick(b, a ?? '')}>Swap</Button>
           </div>
         )}
-        <LabellerCard
-          letter="B"
-          kicker="Compared with"
-          name={b || null}
-          names={names.filter(n => n !== a)}
-          onPick={n => pick(a, n)}
-          trust={b ? trustB.data : undefined}
-          optional
-        />
+        {b && (
+          <LabellerCard
+            letter="B"
+            kicker="Compared with"
+            name={b}
+            names={names.filter(n => n !== a)}
+            onPick={n => pick(a, n)}
+            trust={trustB.data}
+            optional
+          />
+        )}
       </div>
 
       {/* 1. Header row */}
@@ -327,8 +333,6 @@ export function ReviewPage({ exp }: { exp: string | null }) {
               Status
               <Segmented label="Status" value={status} onChange={setStatus} options={[{ value: 'todo', label: 'To review' }, { value: 'done', label: 'Reviewed' }, { value: 'all', label: 'All' }]} />
             </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2.5">
             <label className="flex flex-wrap items-center gap-2 text-xs text-fg-3">
               <Badge letter="A" />
               proposed
@@ -340,7 +344,7 @@ export function ReviewPage({ exp }: { exp: string | null }) {
               />
             </label>
             <span className="inline-flex items-center gap-2">
-              <Check checked={differs} onChange={setDiffers}>Only where it differs from your pod label</Check>
+              <Check checked={differs} onChange={setDiffers}>Differs from your pod label</Check>
               <Tag tone="warn">{data.differs}</Tag>
             </span>
             <label className="flex flex-wrap items-center gap-2 text-xs text-fg-3">
@@ -352,8 +356,7 @@ export function ReviewPage({ exp }: { exp: string | null }) {
                 options={[{ value: '', label: 'Any' }, { value: 'hi', label: `≥ ${SURE}`, count: data.sure.hi }, { value: 'lo', label: `< ${SURE}`, count: data.sure.lo }]}
               />
             </label>
-            <span className="flex-1" />
-            <span className="text-xs text-fg-3">Sorted by pod, then time</span>
+            <span className="ml-auto text-xs text-fg-3">Sorted by pod, then time</span>
           </div>
           {view === 'agree' && data.agree && (
             <AgreeBanner
@@ -372,8 +375,8 @@ export function ReviewPage({ exp }: { exp: string | null }) {
       {/* 5. Legend */}
       <Legend />
 
-      {/* 6. Optional bulk accept */}
-      {data && (
+      {/* 6. Optional bulk accept: never in Disagree, where every crop needs a look. */}
+      {data && view !== 'disagree' && (
         <Suggest title="Bulk-accept the safe ones">
           <div className="flex flex-wrap items-center gap-3 text-[13px] text-fg-2">
             <span className="min-w-0 flex-[1_1_320px]">
@@ -494,7 +497,7 @@ export function ReviewPage({ exp }: { exp: string | null }) {
   )
 }
 
-function LabellerCard({ letter, kicker, name, names, onPick, trust, optional }: {
+function LabellerCard({ letter, kicker, name, names, onPick, trust, optional, compare, onCompare }: {
   letter: 'A' | 'B'
   kicker: string
   name: string | null
@@ -502,13 +505,30 @@ function LabellerCard({ letter, kicker, name, names, onPick, trust, optional }: 
   onPick: (name: string) => void
   trust: Trust | undefined
   optional?: boolean
+  compare?: string[]
+  onCompare?: (name: string) => void
 }) {
   const options = [...(optional ? [{ value: '', label: 'No comparison' }] : []), ...names.map(n => ({ value: n, label: n }))]
   const total = trust?.total ?? 0
   const g = trust?.gold
   return (
     <section className={cx('min-w-0 rounded-card border border-line bg-surface px-4 py-3', name ? 'flex-[1_1_340px]' : 'flex-[0_1_260px]')}>
-      <div className="sp-overline mb-2">{kicker}</div>
+      <div className="mb-2 flex items-center gap-2">
+        <span className="sp-overline">{kicker}</span>
+        <span className="flex-1" />
+        {/* With no B, comparing is a quiet picker here rather than an empty second card. */}
+        {compare && compare.length > 0 && onCompare && (
+          <select
+            value=""
+            onChange={ev => onCompare(ev.target.value)}
+            aria-label="Compare with"
+            className="h-6 rounded-ctl border border-line-2 bg-transparent px-1.5 text-xs text-fg-2 outline-none hover:text-fg focus:border-fg-3"
+          >
+            <option value="">Compare with…</option>
+            {compare.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
+      </div>
       <div className="flex items-center gap-3">
         <Badge letter={letter} lg />
         <select
@@ -598,7 +618,6 @@ function LabellerCard({ letter, kicker, name, names, onPick, trust, optional }: 
           </div>
         </>
       )}
-      {!name && <p className="mt-2 text-xs text-fg-3">Pick a second labeller to see where the two agree.</p>}
     </section>
   )
 }
@@ -851,8 +870,8 @@ function ActionBar({ n, disagree, a, b, busy, canUndo, onClear, onSelectPage, on
         {' '}
         selected
       </span>
-      <Button small variant="ghost" disabled={!n} onClick={onClear}>Clear</Button>
       <Button small kbd="S" onClick={onSelectPage}>Select page</Button>
+      <Button small variant="ghost" disabled={!n} onClick={onClear}>Clear</Button>
       <span className="mx-1 h-5 w-px bg-line-2 max-sm:hidden" />
       {disagree
         ? (
@@ -1056,6 +1075,7 @@ function FocusPanel({ exp, item, group, flat, picked, a, b, view, model, busy, o
   const sel = item ? flat.filter(t => picked.has(t.id)).findIndex(t => t.id === item.id) : -1
   const head = picked.size ? (sel >= 0 ? `${sel + 1} of ${picked.size} selected` : `${picked.size} selected`) : 'nothing selected'
   const many = picked.size > 1
+  const notes = item ? [{ letter: 'A' as const, text: item.note }, { letter: 'B' as const, text: b ? item.other?.note : null }].filter(n => n.text) : []
   return (
     <aside
       aria-label="Focused crop"
@@ -1135,10 +1155,15 @@ function FocusPanel({ exp, item, group, flat, picked, a, b, view, model, busy, o
                 <span className="text-fg-3">exg-otsu</span>
               </Kv>
             </dl>
-            {item.note && (
-              <div className="mt-3 rounded-ctl border border-line bg-app px-3 py-2 text-xs">
-                <div className="sp-overline mb-0.5">Labeller's note</div>
-                {item.note}
+            {notes.length > 0 && (
+              <div className="mt-3 flex flex-col gap-1 rounded-ctl border border-line bg-app px-3 py-2 text-xs">
+                <div className="sp-overline">{notes.length > 1 ? 'Labellers\' notes' : 'Labeller\'s note'}</div>
+                {notes.map(n => (
+                  <div key={n.letter} className="flex items-start gap-1.5">
+                    <Badge letter={n.letter} />
+                    <span className="min-w-0">{n.text}</span>
+                  </div>
+                ))}
               </div>
             )}
             <div className="mt-3 flex flex-col gap-2">
