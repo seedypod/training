@@ -12,7 +12,8 @@ import { argmax, scores } from '../lib/scores'
 type Truth = 'human' | 'verified' | 'both' | 'weak'
 type Camera = 'all' | 'upper' | 'lower'
 
-// Who reads a crop: the unit's pod-state analysers, each local model (newest first) and the rules' leaf cover.
+// Who reads a crop: the unit's pod-state analysers, each local model (newest first) and the rules' leaf cover (v2 as the
+// unit stored it, and rules v3 from local photos when the run has it).
 type Reader = {
   key: string
   look: ReaderLook
@@ -42,6 +43,9 @@ function readersOf(doc: EvalDoc): Reader[] {
       cutoff: m.trainedThrough ?? m.window?.[1] ?? null,
     })),
     { key: 'rules', look: readerLook('rules', doc.models), read: (r: EvalRow) => r.rules, cutoff: null },
+    ...(doc.rows.some(r => r.rulesV3 !== undefined)
+      ? [{ key: 'rules-v3', look: readerLook('rules-v3', doc.models), read: (r: EvalRow) => r.rulesV3 ?? null, cutoff: null }]
+      : []),
   ]
 }
 

@@ -1,6 +1,7 @@
 """Every reader's call on every pod over time: human labels, the unit's pod-state analysers, local models, the rules.
 
-Local models run once per (export, model, camera) over every lit still and are cached under `data/cache/preds/`.
+Local models run once per (export, model, camera) over every lit still and are cached under `data/cache/preds/`; rules
+v3's leaf cover (seedypod_training/cover.py) likewise under `data/cache/cover-v3/`.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from datetime import datetime
 
 import numpy as np
 
+from seedypod_training import cover
 from seedypod_training.dataset import LABEL_CLASS
 from seedypod_training.evaluate import rule_class
 from seedypod_training.model import CLASSES, logits_hwc
@@ -71,6 +73,40 @@ def model_probs(name: str, model_id: str, camera: str) -> dict[str, list[list[fl
         return out
 
 
+# Bump when cover.cover_v3 changes, so cached readings from the old algorithm aren't mixed in.
+COVER_V3 = "v3a"
+
+
+def cover_v3(name: str, camera: str) -> dict[str, list[float]]:
+    """captureId -> rules v3 leaf cover of each pod of the camera (slot order), unsmoothed, for every lit still with a
+    photo here. Cached; stills that gained a photo since are added on the next call."""
+    file = config.CACHE / "cover-v3" / f"{name}--{camera}--{COVER_V3}.json"
+    with _lock:
+        out: dict[str, list[float]] = json.loads(file.read_text()) if file.exists() else {}
+        data = store.load(name)
+        todo = [c for c in lit(data, camera) if c["id"] not in out]
+        if todo:
+            boxes = {s: data.export.regions[camera][s] for s in camera_slots(camera)}
+            for cap in todo:
+                c = cover.cover_v3(data.export.image(cap), boxes)
+                out[cap["id"]] = [round(c[s], 5) for s in camera_slots(camera)]
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(out, separators=(",", ":")))
+        return out
+
+
+def rules_v3(name: str, camera: str) -> dict[str, dict[int, float | None]]:
+    """captureId -> {slot: the cover rules v3 calls on}: the median of the pod's lit stills over the 24 hours to this one."""
+    caps = lit(store.load(name), camera)
+    raw = cover_v3(name, camera)
+    out: dict[str, dict[int, float | None]] = {c["id"]: {} for c in caps}
+    for i, slot in enumerate(camera_slots(camera)):
+        smoothed = cover.smooth_v3([c["ts"] for c in caps], [raw[c["id"]][i] if c["id"] in raw else None for c in caps])
+        for cap, v in zip(caps, smoothed, strict=True):
+            out[cap["id"]][slot] = None if v is None else round(v, 5)
+    return out
+
+
 def device_revisions(data: store.Loaded) -> dict[str, list[str]]:
     """Each unit pod-state analyser's model revisions in the export: a local model with one of these is the unit's own."""
     out: dict[str, set[str]] = {}
@@ -102,6 +138,7 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
     readers += [{"key": f"device:{a}", "label": f"Unit {a}", "revisions": revisions.get(a, [])} for a in data.device_analyzers]
     readers += [{"key": f"model:{m}", "label": f"{meta[m]['revision']} v{meta[m]['version']}"} for m in model_ids]
     readers.append({"key": "rules", "label": "Leaf cover rules"})
+    readers.append({"key": "rules-v3", "label": "Leaf cover rules v3"})
     cameras, out_slots = {}, {}
     # Still indices a human called `seeded`: the cells read empty (as training does); this keeps the ring for display.
     seeded: dict[str, dict[str, list[int]]] = {}
@@ -113,6 +150,7 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
         caps = lit(data, camera)
         cameras[camera] = {"ids": [c["id"] for c in caps], "ts": [c["ts"] for c in caps], "gaps": gaps(data, camera)}
         probs = {m: model_probs(name, m, camera) for m in model_ids}
+        v3 = rules_v3(name, camera)
         order = camera_slots(camera)
         for slot in mine:
             rows: dict[str, list] = {r["key"]: [] for r in readers}
@@ -139,8 +177,9 @@ def timeline(name: str, model_ids: list[str], slots: list[int] | None = None) ->
                     p = ps[order.index(slot)]
                     i = int(np.argmax(p))
                     rows[f"model:{m}"].append([i, p[i], round(1 - p[0], 3)])
-                cover = data.export.cover.get(key)
-                rows["rules"].append(_cell(rule_class(max(cover.values()))) if cover else None)
+                unit_cover = data.export.cover.get(key)
+                rows["rules"].append(_cell(rule_class(max(unit_cover.values()))) if unit_cover else None)
+                rows["rules-v3"].append(_cell(cover.rule_class_v3(v3[cap["id"]][slot])))
             out_slots[str(slot)] = rows
             if rings:
                 seeded[str(slot)] = rings

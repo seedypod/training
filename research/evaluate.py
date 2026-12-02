@@ -1,7 +1,8 @@
 """Run models over every lit pod crop of an export and keep each crop's readings: `python -m research.evaluate --help`.
 
-Writes `eval.json`: per crop its human label, weak label, rule cover, the unit's own pod-state readings and each
-model's probabilities. Research scores and filters these in the browser, so one run serves every comparison.
+Writes `eval.json`: per crop its human label, weak label, rule cover (the unit's, and rules v3's), the unit's own
+pod-state readings and each model's probabilities. Research scores and filters these in the browser, so one run serves
+every comparison.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from seedypod_training.cover import rule_class_v3
 from seedypod_training.dataset import LABEL_CLASS, PodCrop, iter_crops
 from seedypod_training.evaluate import rule_class
 from seedypod_training.model import logits_hwc
@@ -31,6 +33,7 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
     batch: list[tuple[dict, PodCrop]] = []
     stills, dark, t0 = set(), 0, time.time()
     kept = {(r["captureId"], r["slot"]): r["label"] for r in labels.verified()}
+    v3 = {**timeline.rules_v3(export_name, "upper"), **timeline.rules_v3(export_name, "lower")}
 
     def score() -> None:
         for mid, (model, inp, _) in loaded.items():
@@ -51,11 +54,14 @@ def run(export_name: str, model_ids: list[str], out: Path) -> dict:
         w = weak_label(crop, pods.get(crop.slot))
         human = data.labels.get((crop.capture_id, crop.slot))
         cover = cover_of(crop)
+        cover_v3 = v3.get(crop.capture_id, {}).get(crop.slot)
         row = {"id": crop.capture_id, "ts": crop.ts, "camera": crop.camera, "slot": crop.slot,
                "human": crop.label, "source": human.get("source") if human else None,
                "verified": LABEL_CLASS.get(kept.get((crop.capture_id, crop.slot)), kept.get((crop.capture_id, crop.slot))),
                "weak": None if w.reason == "human" else w.label, "reason": w.reason,
                "cover": cover, "rules": rule_class(cover),
+               # Rules v3 reads the pod's 24 h median from local photos; None where Research counts the still dark.
+               "coverV3": cover_v3, "rulesV3": rule_class_v3(cover_v3),
                "device": {a: d["state"] for a, d in data.device.get((crop.capture_id, crop.slot), {}).items()},
                # The unit's own confidence in its call, for Evaluate's reliability diagram.
                "deviceConf": {a: d["confidence"] for a, d in data.device.get((crop.capture_id, crop.slot), {}).items()

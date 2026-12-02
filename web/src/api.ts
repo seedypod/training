@@ -158,6 +158,9 @@ export type EvalRow = {
   reason: string
   cover: number | null
   rules: string | null
+  // Rules v3 (docs/leaf-cover-v3.md): its 24 h median cover and call, read from local photos; runs before it lack both.
+  coverV3?: number | null
+  rulesV3?: string | null
   device: Record<string, string>
   // The unit's confidence in its call; runs before this field existed lack it.
   deviceConf?: Record<string, number>
