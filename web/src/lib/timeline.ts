@@ -3,7 +3,7 @@ import { api, paths, type Model, type Timeline } from '../api'
 import type { Gap } from '../components/charts'
 import type { Lane } from '../components/Swimlanes'
 
-// Up to three local models, newest first: the reader colours (--reader-1..3) and the lanes stay readable.
+// Up to three local models, newest first, so the reader colours and the lanes stay readable.
 export const MAX_MODELS = 3
 
 export function useTimeline(exp: string | null, slots: number[] = []) {

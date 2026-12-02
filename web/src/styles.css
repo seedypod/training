@@ -34,9 +34,9 @@
   --t1: #efe8da; --t2: #b8af9c; --t3: #8b8371;
   --ok: #8fb07c; --warn: #d6b35f; --bad: #dc7a5c;
   --okbg: rgba(143, 176, 124, 0.14); --warnbg: rgba(214, 179, 95, 0.14); --badbg: rgba(220, 122, 92, 0.14);
-  --brand: #7fb069; --brandink: #11100c; --brand2: #4f7d3f; --heat: 127, 176, 105;
+  --brand: #efe8da; --brandink: #11100c; --brand2: #847c6b; --heat: 239, 232, 218;
   --empty: #3987e5; --sprouted: #d95926; --growing: #199e70; --ready: #c98500; --unhealthy: #d55181;
-  --r-green: #008300; --r-violet: #9085e9; --r-red: #e66767;
+  --r-new: #efe8da; --r-unit: #9085e9; --r-old: #8b8371;
 }
 
 :root[data-theme="light"] {
@@ -44,9 +44,9 @@
   --app: #f5f1e8; --card: #fdfaf3; --active: #ebe5d8; --line: #e2dbcb; --line2: #d3cab6;
   --t1: #1c1a14; --t2: #6b6455; --t3: #776e5b;
   --ok: #4f7a45; --warn: #93690f; --bad: #b5533a;
-  --brand: #3f7a36; --brandink: #fff; --brand2: #8fb07c; --heat: 63, 122, 54;
+  --brand: #1c1a14; --brandink: #fdfaf3; --brand2: #b8af9c; --heat: 28, 26, 20;
   --empty: #2a78d6; --sprouted: #eb6834; --growing: #1baf7a; --ready: #eda100; --unhealthy: #e87ba4;
-  --r-violet: #6250d6; --r-red: #e34948;
+  --r-new: #1c1a14; --r-unit: #6250d6; --r-old: #776e5b;
 }
 
 @media (prefers-color-scheme: light) {
@@ -55,17 +55,10 @@
     --app: #f5f1e8; --card: #fdfaf3; --active: #ebe5d8; --line: #e2dbcb; --line2: #d3cab6;
     --t1: #1c1a14; --t2: #6b6455; --t3: #776e5b;
     --ok: #4f7a45; --warn: #93690f; --bad: #b5533a;
-    --brand: #3f7a36; --brandink: #fff; --brand2: #8fb07c; --heat: 63, 122, 54;
+    --brand: #1c1a14; --brandink: #fdfaf3; --brand2: #b8af9c; --heat: 28, 26, 20;
     --empty: #2a78d6; --sprouted: #eb6834; --growing: #1baf7a; --ready: #eda100; --unhealthy: #e87ba4;
-    --r-violet: #6250d6; --r-red: #e34948;
+    --r-new: #1c1a14; --r-unit: #6250d6; --r-old: #776e5b;
   }
-}
-
-/* Readers in fixed roles: the unit's pod-state red, the newest local model green, older local models violet. */
-:root {
-  --reader-1: var(--r-red);
-  --reader-2: var(--r-green);
-  --reader-3: var(--r-violet);
 }
 
 html, body, #root { height: 100%; }

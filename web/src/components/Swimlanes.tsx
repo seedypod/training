@@ -1,17 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CLASSES } from '../api'
-import { type Gap, gapTitle, Hatch, HatchSwatch, usePatternId } from './charts'
+import { dashArray, type Dash, type Gap, gapTitle, Hatch, HatchSwatch, usePatternId } from './charts'
 import { StateChip, stateColor } from './ui'
 
-// One lane per reader (or per pod): each lit still paints its call until the next still, paler when the reader was
-// less sure. Gaps longer than MAX_GAP (night, a missing day) stay empty. Sparse lanes (human labels) are dots.
+// One lane per reader (or per pod): each lit still paints its call until the next still, hatched in the same colour when
+// the reader was less sure. Gaps longer than MAX_GAP (night, a missing day) stay empty. Sparse lanes (human labels) are dots.
 
 export type Cell = [number, number | null, number | null] | null
 export type Lane = { key: string, label: string, sub?: string, ts: number[], ids: string[], cells: Cell[], sparse?: boolean, marks?: Cell[], gaps?: Gap[]
   // Optional: which dots a human called `seeded` (drawn as a ring), and the reader's colour as a swatch by its label.
   ringed?: boolean[]
   color?: string
-  dashed?: boolean
+  dashed?: Dash
 }
 
 export const MAX_GAP = 3 * 3600_000
@@ -19,8 +19,37 @@ const LABEL_W = 150
 const LANE_H = 18
 const GAP = 6
 
-// Opacity by confidence (doc §2): ≥ .8 full, ≥ .65 .72, ≥ .5 .48, else .3.
-export const bin = (conf: number | null) => (conf === null || conf >= 0.8 ? 1 : conf >= 0.65 ? 0.72 : conf >= 0.5 ? 0.48 : 0.3)
+// Two confidence steps that keep the hue (change list B1): opacity turned orange brown and blue navy.
+export const sure = (conf: number | null) => conf === null || conf >= 0.65
+// Runs shorter than this fold into the run before them, so an hourly flicker reads as one block (display only).
+const CALM = 2 * 3600_000
+
+export type Run = { x0: number, x1: number, state: number, sure: boolean }
+
+/** Fold each short run into the touching run before it, then join neighbours that now say the same thing. */
+export function calm(runs: Run[]): Run[] {
+  const out: Run[] = []
+  for (const r of runs) {
+    const last = out.at(-1)
+    if (last && last.x1 === r.x0 && r.x1 - r.x0 < CALM) last.x1 = r.x1
+    else if (last && last.x1 === r.x0 && last.state === r.state && last.sure === r.sure) last.x1 = r.x1
+    else out.push({ ...r })
+  }
+  return out
+}
+
+/** One hatch per state, 135° in the state's own colour: an unsure call keeps its hue. */
+export function StateHatches({ id, classes }: { id: string, classes: readonly string[] }) {
+  return (
+    <defs>
+      {classes.map(c => (
+        <pattern key={c} id={`${id}-${c}`} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(135)">
+          <rect width={3} height={6} fill={stateColor(c)} />
+        </pattern>
+      ))}
+    </defs>
+  )
+}
 
 export function nearest(ts: number[], t: number): number {
   let lo = 0
@@ -37,7 +66,11 @@ export function StateLegend({ sparse = true, seeded }: { sparse?: boolean, seede
   return (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-2">
       {CLASSES.map(c => <StateChip key={c} state={c} />)}
-      <span className="text-fg-3">paler = less sure · blank = night or no still</span>
+      <span className="inline-flex items-center gap-1 text-fg-3">
+        <span className="h-2.5 w-4 rounded-[2px]" style={{ background: 'repeating-linear-gradient(135deg, var(--t3) 0 3px, transparent 3px 6px)' }} />
+        hatched = less sure
+      </span>
+      <span className="text-fg-3">blank = night or no still</span>
       <HatchSwatch />
       {sparse && (
         <span className="inline-flex items-center gap-1 text-fg-3">
@@ -55,7 +88,7 @@ export function StateLegend({ sparse = true, seeded }: { sparse?: boolean, seede
   )
 }
 
-export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, labelW = LABEL_W, domain, shared }: {
+export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, labelW = LABEL_W, domain, shared, axis = true }: {
   lanes: Lane[]
   classes: readonly string[]
   onPick?: (lane: Lane, index: number) => void
@@ -65,6 +98,8 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
   labelW?: number
   domain?: [number, number]
   shared?: boolean
+  // False when a chart below carries the block's one x axis.
+  axis?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
@@ -76,27 +111,29 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
   }, [])
   const [hover, setHover] = useState<{ t: number, lane: number, px: number, py: number } | null>(null)
   const hatch = usePatternId()
+  const states = usePatternId()
   const all = lanes.flatMap(l => l.ts)
   const t0 = domain?.[0] ?? Math.min(...all)
   const t1 = domain?.[1] ?? Math.max(...all)
   const plot = width - labelW - 8
   const sx = (t: number) => labelW + ((t - t0) / (t1 - t0 || 1)) * plot
-  const height = lanes.length * (LANE_H + GAP) + 22
+  const AXIS = axis ? 22 : 0
+  const height = lanes.length * (LANE_H + GAP) + AXIS
 
   // Runs of the same call at the same certainty, so a month of stills is a few hundred rects, not thousands.
   const runs = useMemo(() => lanes.map((lane) => {
     if (lane.sparse) return []
-    const out: { x0: number, x1: number, state: number, op: number }[] = []
+    const out: Run[] = []
     lane.cells.forEach((c, i) => {
       if (!c) return
       const start = lane.ts[i]
       const end = i + 1 < lane.ts.length ? Math.min(lane.ts[i + 1], start + MAX_GAP) : start + 3600_000
-      const op = bin(c[1])
+      const s = sure(c[1])
       const last = out.at(-1)
-      if (last && last.state === c[0] && last.op === op && last.x1 === start) last.x1 = end
-      else out.push({ x0: start, x1: end, state: c[0], op })
+      if (last && last.state === c[0] && last.sure === s && last.x1 === start) last.x1 = end
+      else out.push({ x0: start, x1: end, state: c[0], sure: s })
     })
-    return out
+    return calm(out)
   }), [lanes])
 
   const days: number[] = []
@@ -138,8 +175,9 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
         onClick={pick}
       >
         <Hatch id={hatch} />
-        {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - 22} stroke="var(--line)" />)}
-        {days.filter((_, i) => i % every === 0).map(t => (
+        <StateHatches id={states} classes={classes} />
+        {days.map(t => <line key={t} x1={sx(t)} x2={sx(t)} y1={0} y2={height - AXIS} stroke="var(--line)" />)}
+        {axis && days.filter((_, i) => i % every === 0).map(t => (
           <text key={t} x={sx(t)} y={height - 6} fontSize={10} textAnchor="middle" fill="var(--t3)">
             {new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
           </text>
@@ -151,7 +189,7 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
               {lane.color && (
                 lane.sparse
                   ? <circle cx={5} cy={y + LANE_H / 2} r={4} fill={lane.color} />
-                  : <line x1={0} x2={12} y1={y + LANE_H / 2} y2={y + LANE_H / 2} stroke={lane.color} strokeWidth={2} strokeDasharray={lane.dashed ? '3 2' : undefined} />
+                  : <line x1={0} x2={12} y1={y + LANE_H / 2} y2={y + LANE_H / 2} stroke={lane.color} strokeWidth={2} strokeDasharray={dashArray(lane.dashed)} />
               )}
               <text x={lane.color ? 18 : 0} y={y + LANE_H / 2} dy="0.32em" fontSize={11} fill={hover?.lane === li ? 'var(--t1)' : 'var(--t2)'}>
                 {lane.label}
@@ -162,7 +200,7 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
                 <rect key={g[0]} x={sx(g[0])} y={y} width={Math.max(2, sx(g[1]) - sx(g[0]))} height={LANE_H} fill={`url(#${hatch})`} />
               ))}
               {runs[li].map(r => (
-                <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={LANE_H} fill={stateColor(classes[r.state])} opacity={r.op} />
+                <rect key={r.x0} x={sx(r.x0)} y={y} width={Math.max(1, sx(r.x1) - sx(r.x0))} height={LANE_H} fill={r.sure ? stateColor(classes[r.state]) : `url(#${states}-${classes[r.state]})`} />
               ))}
               {(lane.sparse ? lane.cells : lane.marks ?? []).map((c, i) => c && (
                 lane.ringed?.[i]
@@ -188,7 +226,7 @@ export function Swimlanes({ lanes, classes, onPick, tooltip = 'all', formatT, la
             </g>
           )
         })}
-        {hover && <line x1={sx(hover.t)} x2={sx(hover.t)} y1={0} y2={height - 22} stroke="var(--t1)" strokeDasharray="2 3" pointerEvents="none" />}
+        {hover && <line x1={sx(hover.t)} x2={sx(hover.t)} y1={0} y2={height - AXIS} stroke="var(--t1)" strokeDasharray="2 3" pointerEvents="none" />}
       </svg>
       {hover && (
         <div

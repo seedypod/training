@@ -33,7 +33,7 @@ export function TimelinePage({ exp }: { exp: string | null }) {
 
   const readers = tl.data?.readers ?? []
   const shown = new Set(readers.map(r => r.key))
-  // Reader colours follow the models the timeline shows: the newest of them is green.
+  // Reader colours follow the models the timeline shows: the newest of them is cream.
   const meta: Record<string, ModelMeta> = Object.fromEntries((models.data ?? []).filter(m => shown.has(`model:${m.id}`)).map(m => [m.id, m]))
   const unit = readers.flatMap(r => r.revisions ?? [])
   const look = (key: string): ReaderLook => readerLook(key, meta, readers.find(r => r.key === key)?.label, unit)
@@ -52,6 +52,7 @@ export function TimelinePage({ exp }: { exp: string | null }) {
         const camera = slot <= 15 ? 'upper' : 'lower'
         const cam = tl.data.cameras[camera]
         const rows = tl.data.slots[String(slot)]
+        const rings = tl.data.seeded?.[String(slot)]?.label
         return {
           key: String(slot),
           slot,
@@ -65,6 +66,7 @@ export function TimelinePage({ exp }: { exp: string | null }) {
           marks: SPARSE.has(key) ? undefined : rows.label,
           gaps: gapsOf(tl.data, slot),
           sparse: SPARSE.has(key),
+          ringed: rings && (key === 'label' || !SPARSE.has(key)) ? cam.ids.map((_, i) => rings.includes(i)) : undefined,
         }
       })
   }, [tl.data, key, vs, which, o.data])
@@ -125,11 +127,11 @@ export function TimelinePage({ exp }: { exp: string | null }) {
                 </span>
                 {sentence && <span className="text-[13px] font-medium">{sentence}.</span>}
               </div>
-              {b && <p className="mt-2 text-xs text-fg-3">The {a.name} bar is full strength only where the two disagree; agreement fades to a quarter. The thin strip under each lane is {b.name}'s call.</p>}
+              {b && <p className="mt-2 text-xs text-fg-3">The bar is {a.name}'s call, hatched where it was less sure; the thin strip under each lane is {b.name}'s. A tick above the lane marks every stretch where the two disagree.</p>}
             </Suggest>
           )}
           <Card>
-            <StateLegend sparse={!SPARSE.has(key)} />
+            <StateLegend sparse={!SPARSE.has(key)} seeded={!!tl.data.seeded && (key === 'label' || !SPARSE.has(key))} />
             <PodLanes
               lanes={lanes}
               classes={tl.data.classes}
